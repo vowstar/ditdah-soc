@@ -1,0 +1,84 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+#
+# Parameterized non-project Vivado batch build for Syntheke-generated DitDah-SoC designs.
+# Consumes post-memory-replacement RTL in RTL_DIR (build/<design>/rtl_usp/filelist.f).
+
+set script_dir   [file dirname [file normalize [info script]]]
+set target_dir   [file normalize [file join $script_dir ..]]
+set repo_root    [file normalize [file join $target_dir .. ..]]
+
+source [file join $repo_root tech fpga_xilinx_usp flow vivado_common.tcl]
+
+set design       [expr {[info exists ::env(DESIGN)]         ? $::env(DESIGN)         : "vu13p_4h_rvv_stress"}]
+set top_module   [expr {[info exists ::env(TOP_MODULE)]     ? $::env(TOP_MODULE)     : [expr {$design eq "hetero_a1_e1_e2" ? "vu13p_hetero_top" : "vu13p_syntheke_top"}]}]
+set part         [expr {[info exists ::env(FPGA_PART)]      ? $::env(FPGA_PART)      : "xcvu13p-fhgb2104-2-e"}]
+set rtl_dir      [expr {[info exists ::env(RTL_DIR)]        ? $::env(RTL_DIR)        : [file join $repo_root build $design rtl_usp]}]
+set out_dir      [expr {[info exists ::env(OUT_DIR)]        ? $::env(OUT_DIR)        : [file join $repo_root build "vu13p_${design}"]}]
+set cpu_clk_mhz  [expr {[info exists ::env(CPU_CLK_MHZ)]    ? $::env(CPU_CLK_MHZ)    : "40"}]
+set uram_mb      [expr {[info exists ::env(URAM_MB)]        ? $::env(URAM_MB)        : "40"}]
+set threads      [expr {[info exists ::env(VIVADO_THREADS)] ? $::env(VIVADO_THREADS) : 16}]
+set aux_ip_dir   [expr {[info exists ::env(AUX_IP_DIR)]     ? $::env(AUX_IP_DIR)     : [file join $out_dir ip_aux]}]
+
+if {![file exists [file join $rtl_dir filelist.f]]} {
+    error "Missing Syntheke/USP filelist.f in $rtl_dir (run elaborate + replace_memories_usp.py first)"
+}
+
+file mkdir $out_dir
+file mkdir $aux_ip_dir
+set_param general.maxThreads $threads
+
+create_project -in_memory -part $part
+set_property target_language Verilog [current_project]
+set_property XPM_LIBRARIES {XPM_MEMORY} [current_project]
+
+# JTAG-AXI master IP
+set jtag_xci [file join $aux_ip_dir jtag_axi_0 jtag_axi_0.xci]
+if {[file exists $jtag_xci]} {
+    read_ip $jtag_xci
+} else {
+    create_ip -name jtag_axi -vendor xilinx.com -library ip -module_name jtag_axi_0 -dir $aux_ip_dir
+    set ip [get_ips jtag_axi_0]
+    set_property -dict [list \
+        CONFIG.PROTOCOL {0} CONFIG.M_AXI_DATA_WIDTH {64} CONFIG.M_AXI_ADDR_WIDTH {32} \
+        CONFIG.M_AXI_ID_WIDTH {4} CONFIG.RD_TXN_QUEUE_LENGTH {1} CONFIG.WR_TXN_QUEUE_LENGTH {1}] $ip
+    generate_target all $ip
+    synth_ip $ip
+}
+
+# Read generated Syntheke RTL (post-BRAM/URAM replacement)
+set rtl_count [ditdah_read_filelist $rtl_dir]
+puts "INFO: Read $rtl_count generated RTL files from $rtl_dir"
+
+# Read irreducible board shell and UltraScale+ primitives
+set inc_dir [file join $target_dir rtl]
+foreach f [list \
+    [file join $repo_root tech fpga_xilinx_usp primitives DitDahUspClkRst.sv] \
+    [file join $target_dir rtl DitDahA1AxiEndpoint.sv] \
+    [file join $target_dir rtl DitDahA1AxiUram.sv] \
+    [file join $target_dir rtl DitDahA1JtagCtrlDemux.sv] \
+    [file join $target_dir rtl "${top_module}.sv"] \
+] {
+    read_verilog -sv $f
+}
+
+read_xdc [file join $repo_root tech fpga_xilinx_usp constraints usp_common.xdc]
+read_xdc [file join $target_dir constraints a1_linux_uram.xdc]
+
+synth_design -top $top_module -part $part -include_dirs [list $inc_dir] \
+    -generic CPU_CLK_MHZ=$cpu_clk_mhz -generic URAM_MB=$uram_mb
+
+ditdah_audit_usp_bram "*/*"
+opt_design
+place_design
+phys_opt_design
+route_design
+report_timing_summary -report_unconstrained -file [file join $out_dir timing_summary.rpt]
+report_cdc               -file [file join $out_dir cdc.rpt]
+report_clock_interaction -delay_type min_max -file [file join $out_dir clock_interaction.rpt]
+report_utilization    -file [file join $out_dir utilization.rpt]
+report_utilization -slr -file [file join $out_dir utilization_slr.rpt]
+report_drc            -file [file join $out_dir drc.rpt]
+report_io             -file [file join $out_dir io.rpt]
+write_bitstream -force [file join $out_dir "${top_module}_${design}.bit"]
+exit 0

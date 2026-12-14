@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+
+[tasks]
+prove
+
+[options]
+prove: mode prove
+prove: depth 12
+
+[engines]
+smtbmc z3
+
+[script]
+plugin -i slang
+read_slang --top uart_capture_bridge_formal -I . \
+  DitDahUartBridge.sv \
+  DitDahUartBridge_Formal_Assume.sv \
+  DitDahUartBridge_Formal_Safety.sv \
+  layers-DitDahUartBridge-Formal-Assume.sv \
+  layers-DitDahUartBridge-Formal-Safety.sv \
+  uart_capture_bridge_formal.sv
+prep -top uart_capture_bridge_formal
+
+[files]
+../../build/hetero_formal/rtl/DitDahUartBridge.sv
+../../build/hetero_formal/rtl/formal/DitDahUartBridge_Formal_Assume.sv
+../../build/hetero_formal/rtl/formal/DitDahUartBridge_Formal_Safety.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahUartBridge-Formal.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahUartBridge-Formal-Assume.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahUartBridge-Formal-Safety.sv
+uart_capture_bridge_formal.sv

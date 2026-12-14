@@ -1,0 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+#
+# Generic Anlogic ADC timing constraint template (40 MHz system clock).
+
+create_clock -name sys_clk -period 25.000 [get_ports {clk_i}]
+set_false_path -from [get_ports {rst_n}]

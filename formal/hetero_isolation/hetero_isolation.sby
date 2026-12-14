@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+
+[tasks]
+prove
+
+[options]
+prove: mode prove
+prove: depth 12
+
+[engines]
+smtbmc z3
+
+[script]
+plugin -i slang
+read_slang --top hetero_isolation_formal -I . \
+  DitDahAxiLiteXbar32.sv \
+  DitDahAxiLiteXbar32_Formal_Assume.sv \
+  DitDahAxiLiteXbar32_Formal_Safety.sv \
+  layers-DitDahAxiLiteXbar32-Formal-Assume.sv \
+  layers-DitDahAxiLiteXbar32-Formal-Safety.sv \
+  DitDahA1SocAxiRouter.sv \
+  DitDahA1SocAxiRouter_Formal_Safety.sv \
+  layers-DitDahA1SocAxiRouter-Formal-Safety.sv \
+  hetero_isolation_formal.sv
+prep -top hetero_isolation_formal
+
+[files]
+../../build/hetero_formal/rtl/DitDahAxiLiteXbar32.sv
+../../build/hetero_formal/rtl/formal/DitDahAxiLiteXbar32_Formal_Assume.sv
+../../build/hetero_formal/rtl/formal/DitDahAxiLiteXbar32_Formal_Safety.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahAxiLiteXbar32-Formal.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahAxiLiteXbar32-Formal-Assume.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahAxiLiteXbar32-Formal-Safety.sv
+../../build/hetero_formal/rtl/DitDahA1SocAxiRouter.sv
+../../build/hetero_formal/rtl/formal/DitDahA1SocAxiRouter_Formal_Safety.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahA1SocAxiRouter-Formal.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahA1SocAxiRouter-Formal-Safety.sv
+hetero_isolation_formal.sv

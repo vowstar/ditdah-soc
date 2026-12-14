@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+
+[tasks]
+prove
+
+[options]
+prove: mode prove
+prove: depth 12
+
+[engines]
+smtbmc z3
+
+[script]
+plugin -i slang
+read_slang --top clint_timer32_formal -I . \
+  DitDahClintTimer32.sv \
+  DitDahClintTimer32_Formal_Assume.sv \
+  DitDahClintTimer32_Formal_Safety.sv \
+  layers-DitDahClintTimer32-Formal-Assume.sv \
+  layers-DitDahClintTimer32-Formal-Safety.sv \
+  clint_timer32_formal.sv
+prep -top clint_timer32_formal
+
+[files]
+../../build/hetero_formal/rtl/DitDahClintTimer32.sv
+../../build/hetero_formal/rtl/formal/DitDahClintTimer32_Formal_Assume.sv
+../../build/hetero_formal/rtl/formal/DitDahClintTimer32_Formal_Safety.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahClintTimer32-Formal.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahClintTimer32-Formal-Assume.sv
+../../build/hetero_formal/rtl/formal/layers-DitDahClintTimer32-Formal-Safety.sv
+clint_timer32_formal.sv
