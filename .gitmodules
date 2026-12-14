@@ -1,0 +1,9 @@
+[submodule "deps/ditdah-a1"]
+	path = deps/ditdah-a1
+	url = https://github.com/vowstar/ditdah-a1.git
+[submodule "deps/ditdah-e1"]
+	path = deps/ditdah-e1
+	url = https://github.com/vowstar/ditdah-e1.git
+[submodule "deps/ditdah-e2"]
+	path = deps/ditdah-e2
+	url = https://github.com/vowstar/ditdah-e2.git

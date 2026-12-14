@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+
+[design]
+name = "single_e2"
+top_module = "DitDahSocSingleE2"
+description = "Single-domain DitDah-E2 RV32IMC MCU SoC with 128 KiB SRAM, CLINT timer, and UART2"
+
+[clock]
+sys_hz = 40000000
+timebase_hz = 1000000
+uart_baud = 115200
+
+[a1]
+enabled = false
+
+[e1]
+enabled = false
+
+[e2]
+enabled = true
+isa = "rv32imac_zba_zbb_zbs"
+sram_base = "0x00000000"
+sram_size = "0x00020000"
+clint_base = "0x02000000"
+clint_size = "0x00010000"
+uart2_base = "0x10000000"
+uart2_size = "0x00001000"

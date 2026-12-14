@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+
+version = 1
+SPDX-PackageName = "DitDah-SoC"
+SPDX-PackageSupplier = "Huang Rui <vowstar@gmail.com>"
+SPDX-PackageDownloadLocation = "https://github.com/vowstar/ditdah-soc"
+
+[[annotations]]
+path = [
+    "README.md",
+    ".gitignore",
+    ".gitmodules",
+    "flake.lock",
+    "LICENSE",
+    "**/*.md",
+    "**/*.json",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Huang Rui <vowstar@gmail.com>"
+SPDX-License-Identifier = "MIT"
