@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+
+config SOC_FAMILY_DITDAH
+	bool
+
+config SOC_FAMILY
+	default "ditdah" if SOC_FAMILY_DITDAH
+
+config SOC_DITDAH_A1
+	bool
+	select SOC_FAMILY_DITDAH
+
+config SOC_DITDAH_E1
+	bool
+	select SOC_FAMILY_DITDAH
+
+config SOC_DITDAH_E2
+	bool
+	select SOC_FAMILY_DITDAH
+
+config SOC
+	default "ditdah_a1" if SOC_DITDAH_A1
+	default "ditdah_e1" if SOC_DITDAH_E1
+	default "ditdah_e2" if SOC_DITDAH_E2

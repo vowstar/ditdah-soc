@@ -1,0 +1,72 @@
+/* SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com> */
+/* SPDX-License-Identifier: MIT */
+
+/dts-v1/;
+
+/ {
+	compatible = "ditdah,ditdah-e2";
+	model = "DitDah-E2 SoC";
+	#address-cells = <1>;
+	#size-cells = <1>;
+
+	aliases {
+		serial0 = &uart2;
+	};
+
+	chosen {
+		zephyr,console = &uart2;
+		zephyr,shell-uart = &uart2;
+		zephyr,sram = &sram0;
+	};
+
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		timebase-frequency = <1000000>;
+
+		cpu0: cpu@0 {
+			device_type = "cpu";
+			compatible = "riscv";
+			reg = <0>;
+			status = "okay";
+			riscv,isa-base = "rv32i";
+			riscv,isa-extensions = "i", "m", "c", "zicntr", "zicsr", "zifencei";
+
+			hlic0: interrupt-controller {
+				compatible = "riscv,cpu-intc";
+				#address-cells = <0>;
+				#interrupt-cells = <1>;
+				interrupt-controller;
+			};
+		};
+	};
+
+	sram0: memory@0 {
+		device_type = "memory";
+		reg = <0x00000000 0x00020000>;
+	};
+
+	soc {
+		compatible = "simple-bus";
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		mtimer: timer@200bff8 {
+			compatible = "riscv,machine-timer";
+			reg = <0x0200bff8 0x00000008>,
+			      <0x02004000 0x00000008>;
+			reg-names = "mtime", "mtimecmp";
+			interrupts-extended = <&hlic0 7>;
+		};
+
+		uart2: uart@10000000 {
+			compatible = "ns16550";
+			reg = <0x10000000 0x00001000>;
+			reg-shift = <2>;
+			clock-frequency = <40000000>;
+			current-speed = <115200>;
+			status = "okay";
+		};
+	};
+};

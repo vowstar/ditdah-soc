@@ -1,0 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+
+config BOARD_DITDAH_E1
+	select SOC_DITDAH_E1
