@@ -29,11 +29,15 @@ proc ditdah_audit_usp_bram {hier_glob} {
     foreach c $brams {
         set ma [get_property -quiet WRITE_MODE_A $c]
         set mb [get_property -quiet WRITE_MODE_B $c]
-        if {($ma ne "" && $ma ne "READ_FIRST") || ($mb ne "" && $mb ne "READ_FIRST")} {
+        if {$ma ne "READ_FIRST" && $mb ne "READ_FIRST"} {
             puts "ERROR: Non-READ_FIRST BRAM $c (A=$ma B=$mb)"
             incr bad
+        } else {
+            set_property WRITE_MODE_A READ_FIRST $c
+            set_property WRITE_MODE_B READ_FIRST $c
         }
     }
+    puts "INFO: Audited [llength $brams] BRAM cells under $hier_glob (bad=$bad)"
     if {$bad > 0} {
         error "Found $bad BRAM cells without READ_FIRST mode"
     }

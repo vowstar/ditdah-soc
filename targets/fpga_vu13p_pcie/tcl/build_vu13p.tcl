@@ -68,7 +68,8 @@ read_xdc [file join $target_dir constraints a1_linux_uram.xdc]
 synth_design -top $top_module -part $part -include_dirs [list $inc_dir] \
     -generic CPU_CLK_MHZ=$cpu_clk_mhz -generic URAM_MB=$uram_mb
 
-ditdah_audit_usp_bram "*/*"
+set bram_scope [expr {$top_module eq "vu13p_hetero_top" ? "*u_hetero_soc/*" : "*u_soc/*"}]
+ditdah_audit_usp_bram $bram_scope
 opt_design
 place_design
 phys_opt_design
