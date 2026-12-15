@@ -15,6 +15,7 @@ path = [
     "LICENSE",
     "**/*.md",
     "**/*.json",
+    "doc/*.png",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Huang Rui <vowstar@gmail.com>"
