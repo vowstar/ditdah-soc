@@ -23,10 +23,10 @@ read_slang --top clint_timer32_formal -I . \
 prep -top clint_timer32_formal
 
 [files]
-../../build/hetero_formal/rtl/DitDahClintTimer32.sv
-../../build/hetero_formal/rtl/formal/DitDahClintTimer32_Formal_Assume.sv
-../../build/hetero_formal/rtl/formal/DitDahClintTimer32_Formal_Safety.sv
-../../build/hetero_formal/rtl/formal/layers-DitDahClintTimer32-Formal.sv
-../../build/hetero_formal/rtl/formal/layers-DitDahClintTimer32-Formal-Assume.sv
-../../build/hetero_formal/rtl/formal/layers-DitDahClintTimer32-Formal-Safety.sv
+../../build/formal_ips/rtl/DitDahClintTimer32.sv
+../../build/formal_ips/rtl/formal/DitDahClintTimer32_Formal_Assume.sv
+../../build/formal_ips/rtl/formal/DitDahClintTimer32_Formal_Safety.sv
+../../build/formal_ips/rtl/formal/layers-DitDahClintTimer32-Formal.sv
+../../build/formal_ips/rtl/formal/layers-DitDahClintTimer32-Formal-Assume.sv
+../../build/formal_ips/rtl/formal/layers-DitDahClintTimer32-Formal-Safety.sv
 clint_timer32_formal.sv

@@ -222,10 +222,132 @@ object DitDahA1SocAxiRouter
       }
     }
 
+    val axiParam = p.axiParameter
+    def packAxiAddress(a: Referable[AxiAddress])(using Block): (Referable[Bits], Int) =
+      val base = a.id.asBits ## a.addr.asBits ## a.len.asBits ## a.size.asBits ##
+        a.burst.asBits ## a.lock.asBits ## a.cache.asBits ## a.prot.asBits ## a.qos.asBits
+      a.region match
+        case Some(reg) => (base ## reg.asBits, idW + addrW + 25 + axiParam.regionBits)
+        case None      => (base, idW + addrW + 25)
+
+    DitDahSocFormal.assume(p.enableFormalLayers):
+      val (cpuAwBits, cpuAwW) = packAxiAddress(io.cpu.aw.bits)
+      DitDahSocFormal.assumeDecoupledStable(io.cpu.aw.valid, io.cpu.aw.ready, cpuAwBits, cpuAwW, "a1_router_assume_cpu_aw_stable")
+      val cpuWBits = io.cpu.w.bits.data.asBits ## io.cpu.w.bits.strb.asBits ## io.cpu.w.bits.last.asBits
+      DitDahSocFormal.assumeDecoupledStable(io.cpu.w.valid, io.cpu.w.ready, cpuWBits, dataW + dataW / 8 + 1, "a1_router_assume_cpu_w_stable")
+      val (cpuArBits, cpuArW) = packAxiAddress(io.cpu.ar.bits)
+      DitDahSocFormal.assumeDecoupledStable(io.cpu.ar.valid, io.cpu.ar.ready, cpuArBits, cpuArW, "a1_router_assume_cpu_ar_stable")
+      for (idx, s) <- slavePorts do
+        val bBits = s.b.bits.id.asBits ## s.b.bits.resp.asBits
+        DitDahSocFormal.assumeDecoupledStable(s.b.valid, s.b.ready, bBits, idW + 2, s"a1_router_assume_s${idx}_b_stable")
+        val rBits = s.r.bits.id.asBits ## s.r.bits.data.asBits ## s.r.bits.resp.asBits ## s.r.bits.last.asBits
+        DitDahSocFormal.assumeDecoupledStable(s.r.valid, s.r.ready, rBits, idW + dataW + 3, s"a1_router_assume_s${idx}_r_stable")
+
     DitDahSocFormal.safety(p.enableFormalLayers):
       for i <- slavePorts.indices; j <- (i + 1) until slavePorts.size do
         DitDahSocFormal.assertActive(!(slavePorts(i)._2.aw.valid & slavePorts(j)._2.aw.valid), s"a1_xbar_aw_onehot_${i}_${j}")
+        DitDahSocFormal.assertActive(!(slavePorts(i)._2.w.valid & slavePorts(j)._2.w.valid), s"a1_xbar_w_onehot_${i}_${j}")
         DitDahSocFormal.assertActive(!(slavePorts(i)._2.ar.valid & slavePorts(j)._2.ar.valid), s"a1_xbar_ar_onehot_${i}_${j}")
+        DitDahSocFormal.assertActive(!(slavePorts(i)._2.b.ready & slavePorts(j)._2.b.ready), s"a1_xbar_b_ready_onehot_${i}_${j}")
+        DitDahSocFormal.assertActive(!(slavePorts(i)._2.r.ready & slavePorts(j)._2.r.ready), s"a1_xbar_r_ready_onehot_${i}_${j}")
+
+      val memAwHit = p.memRegions.foldLeft[Referable[Bool]](false.B)((acc, r) => acc | inRange(io.mem.aw.bits.addr, r))
+      val memArHit = p.memRegions.foldLeft[Referable[Bool]](false.B)((acc, r) => acc | inRange(io.mem.ar.bits.addr, r))
+      DitDahSocFormal.assertActive(!io.mem.aw.valid | memAwHit, "a1_router_mem_aw_in_range")
+      DitDahSocFormal.assertActive(!io.uart.aw.valid | inRange(io.uart.aw.bits.addr, p.uartRegion), "a1_router_uart_aw_in_range")
+      DitDahSocFormal.assertActive(!io.plic.aw.valid | inRange(io.plic.aw.bits.addr, p.plicRegion), "a1_router_plic_aw_in_range")
+      DitDahSocFormal.assertActive(!io.mem.ar.valid | memArHit, "a1_router_mem_ar_in_range")
+      DitDahSocFormal.assertActive(!io.uart.ar.valid | inRange(io.uart.ar.bits.addr, p.uartRegion), "a1_router_uart_ar_in_range")
+      DitDahSocFormal.assertActive(!io.plic.ar.valid | inRange(io.plic.ar.bits.addr, p.plicRegion), "a1_router_plic_ar_in_range")
+      for sr <- p.stressRegion; sp <- io.stress do
+        DitDahSocFormal.assertActive(!sp.aw.valid | inRange(sp.aw.bits.addr, sr), "a1_router_stress_aw_in_range")
+        DitDahSocFormal.assertActive(!sp.ar.valid | inRange(sp.ar.bits.addr, sr), "a1_router_stress_ar_in_range")
+      for ur <- p.ubridgeRegion; up <- io.ubridge do
+        DitDahSocFormal.assertActive(!up.aw.valid | inRange(up.aw.bits.addr, ur), "a1_router_ubridge_aw_in_range")
+        DitDahSocFormal.assertActive(!up.ar.valid | inRange(up.ar.bits.addr, ur), "a1_router_ubridge_ar_in_range")
+
+      DitDahSocFormal.assertActive((wState === 0.U(2)) | (wTarget === decodeTarget(wAddr.addr)), "a1_router_w_target_decode")
+      DitDahSocFormal.assertActive((rState === 0.U(2)) | (rTarget === decodeTarget(rAddr.addr)), "a1_router_r_target_decode")
+      DitDahSocFormal.assertActive((wState =/= 1.U(2)) | (wTarget =/= errIdx.U(3)), "a1_router_w_addr_not_err")
+      DitDahSocFormal.assertActive((rState =/= 1.U(2)) | (rTarget =/= errIdx.U(3)), "a1_router_r_addr_not_err")
+      DitDahSocFormal.assertActive(rState =/= 3.U(2), "a1_router_rstate_legal")
+
+      for (idx, s) <- slavePorts do
+        val wSel = wTarget === idx.U(3)
+        val rSel = rTarget === idx.U(3)
+        DitDahSocFormal.assertActive(
+          !wSel | ((s.w.valid === ((wState === 2.U(2)) & io.cpu.w.valid)) &
+            (io.cpu.w.ready === ((wState === 2.U(2)) & s.w.ready)) &
+            (!s.w.valid | ((s.w.bits.data === io.cpu.w.bits.data) &
+              (s.w.bits.strb === io.cpu.w.bits.strb) & (s.w.bits.last === io.cpu.w.bits.last)))),
+          s"a1_router_w_route_$idx"
+        )
+        DitDahSocFormal.assertActive(
+          !wSel | ((s.b.ready === ((wState === 3.U(2)) & io.cpu.b.ready)) &
+            (io.cpu.b.valid === ((wState === 3.U(2)) & s.b.valid)) &
+            (!io.cpu.b.valid | ((io.cpu.b.bits.id === s.b.bits.id) & (io.cpu.b.bits.resp === s.b.bits.resp)))),
+          s"a1_router_b_route_$idx"
+        )
+        DitDahSocFormal.assertActive(
+          !rSel | ((s.r.ready === ((rState === 2.U(2)) & io.cpu.r.ready)) &
+            (io.cpu.r.valid === ((rState === 2.U(2)) & s.r.valid)) &
+            (!io.cpu.r.valid | ((io.cpu.r.bits.id === s.r.bits.id) &
+              (io.cpu.r.bits.data === s.r.bits.data) &
+              (io.cpu.r.bits.resp === s.r.bits.resp) &
+              (io.cpu.r.bits.last === s.r.bits.last)))),
+          s"a1_router_r_route_$idx"
+        )
+
+      val anySlaveAwValid = slavePorts.foldLeft[Referable[Bool]](false.B)((acc, x) => acc | x._2.aw.valid)
+      val anySlaveWValid  = slavePorts.foldLeft[Referable[Bool]](false.B)((acc, x) => acc | x._2.w.valid)
+      val anySlaveBReady  = slavePorts.foldLeft[Referable[Bool]](false.B)((acc, x) => acc | x._2.b.ready)
+      val anySlaveArValid = slavePorts.foldLeft[Referable[Bool]](false.B)((acc, x) => acc | x._2.ar.valid)
+      val anySlaveRReady  = slavePorts.foldLeft[Referable[Bool]](false.B)((acc, x) => acc | x._2.r.ready)
+
+      DitDahSocFormal.assertActive(
+        !(io.cpu.b.valid & (wTarget === errIdx.U(3))) | ((io.cpu.b.bits.resp === 3.U(2)) & (io.cpu.b.bits.id === wAddr.id)),
+        "a1_router_unmapped_w_decerr"
+      )
+      DitDahSocFormal.assertActive(
+        !(io.cpu.r.valid & (rTarget === errIdx.U(3))) |
+          ((io.cpu.r.bits.resp === 3.U(2)) & (io.cpu.r.bits.id === rAddr.id) & (io.cpu.r.bits.data === 0.U(dataW))),
+        "a1_router_unmapped_r_decerr"
+      )
+      DitDahSocFormal.assertActive(
+        !(wTarget === errIdx.U(3)) | (!anySlaveAwValid & !anySlaveWValid & !anySlaveBReady),
+        "a1_router_err_no_w_slave"
+      )
+      DitDahSocFormal.assertActive(
+        !(rTarget === errIdx.U(3)) | (!anySlaveArValid & !anySlaveRReady),
+        "a1_router_err_no_r_slave"
+      )
+
+      for (idx, s) <- slavePorts do
+        val (awB, awW) = packAxiAddress(s.aw.bits)
+        DitDahSocFormal.assertDecoupledStable(s.aw.valid, s.aw.ready, awB, awW, s"a1_router_s${idx}_aw_stable")
+        val wB = s.w.bits.data.asBits ## s.w.bits.strb.asBits ## s.w.bits.last.asBits
+        DitDahSocFormal.assertDecoupledStable(s.w.valid, s.w.ready, wB, dataW + dataW / 8 + 1, s"a1_router_s${idx}_w_stable")
+        val (arB, arW) = packAxiAddress(s.ar.bits)
+        DitDahSocFormal.assertDecoupledStable(s.ar.valid, s.ar.ready, arB, arW, s"a1_router_s${idx}_ar_stable")
+      val cpuBBits = io.cpu.b.bits.id.asBits ## io.cpu.b.bits.resp.asBits
+      DitDahSocFormal.assertDecoupledStable(io.cpu.b.valid, io.cpu.b.ready, cpuBBits, idW + 2, "a1_router_cpu_b_stable")
+      val cpuRBits = io.cpu.r.bits.id.asBits ## io.cpu.r.bits.data.asBits ## io.cpu.r.bits.resp.asBits ## io.cpu.r.bits.last.asBits
+      DitDahSocFormal.assertDecoupledStable(io.cpu.r.valid, io.cpu.r.ready, cpuRBits, idW + dataW + 3, "a1_router_cpu_r_stable")
+
+      val afterReset = RegInit(true.B)
+      afterReset := false.B
+      DitDahSocFormal.assertActive(
+        !afterReset | (!io.cpu.b.valid & !io.cpu.r.valid & !anySlaveAwValid & !anySlaveWValid & !anySlaveArValid),
+        "a1_router_reset_valids_low"
+      )
+
+    DitDahSocFormal.cover(p.enableFormalLayers):
+      for (idx, _) <- slavePorts do
+        DitDahSocFormal.coverActive(io.cpu.b.valid & io.cpu.b.ready & (wTarget === idx.U(3)), s"a1_router_cover_wr_slave_$idx")
+        DitDahSocFormal.coverActive(io.cpu.r.valid & io.cpu.r.ready & io.cpu.r.bits.last & (rTarget === idx.U(3)), s"a1_router_cover_rd_slave_$idx")
+      DitDahSocFormal.coverActive(io.cpu.b.valid & io.cpu.b.ready & (wTarget === errIdx.U(3)), "a1_router_cover_wr_unmapped")
+      DitDahSocFormal.coverActive(io.cpu.r.valid & io.cpu.r.ready & io.cpu.r.bits.last & (rTarget === errIdx.U(3)), "a1_router_cover_rd_unmapped")
+      DitDahSocFormal.coverActive(io.cpu.r.valid & io.cpu.r.ready & !io.cpu.r.bits.last & (rTarget === errIdx.U(3)), "a1_router_cover_rd_unmapped_burst")
 
 // ---------------------------------------------------------------------------
 // 2. AppA1Subsystem: Native Syntheke A1 Application Subsystem

@@ -23,10 +23,10 @@ read_slang --top uart_capture_bridge_formal -I . \
 prep -top uart_capture_bridge_formal
 
 [files]
-../../build/hetero_formal/rtl/DitDahUartBridge.sv
-../../build/hetero_formal/rtl/formal/DitDahUartBridge_Formal_Assume.sv
-../../build/hetero_formal/rtl/formal/DitDahUartBridge_Formal_Safety.sv
-../../build/hetero_formal/rtl/formal/layers-DitDahUartBridge-Formal.sv
-../../build/hetero_formal/rtl/formal/layers-DitDahUartBridge-Formal-Assume.sv
-../../build/hetero_formal/rtl/formal/layers-DitDahUartBridge-Formal-Safety.sv
+../../build/formal_ips/rtl/DitDahUartBridge.sv
+../../build/formal_ips/rtl/formal/DitDahUartBridge_Formal_Assume.sv
+../../build/formal_ips/rtl/formal/DitDahUartBridge_Formal_Safety.sv
+../../build/formal_ips/rtl/formal/layers-DitDahUartBridge-Formal.sv
+../../build/formal_ips/rtl/formal/layers-DitDahUartBridge-Formal-Assume.sv
+../../build/formal_ips/rtl/formal/layers-DitDahUartBridge-Formal-Safety.sv
 uart_capture_bridge_formal.sv

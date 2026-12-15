@@ -16,7 +16,8 @@ object DitDahSocMain:
     "hetero_a1_e1_e2",
     "vu13p_4h_rvv_stress",
     "chi_dual_cluster_axi5",
-    "chi_ext_snf_axi5"
+    "chi_ext_snf_axi5",
+    "formal_ips"
   )
 
   private def usage(): Nothing =
@@ -204,6 +205,8 @@ object DitDahSocMain:
         ChiDualClusterAxi5Soc.build(chiTopology = chiTopology)
       case "chi_ext_snf_axi5" =>
         ChiExtSnfAxi5Soc.build()
+      case "formal_ips" =>
+        FormalIpsSoc.build(clockHz = clockHz, enableFormalLayers = formalLayers)
       case other => throw IllegalArgumentException(s"Unknown design '$other'; expected one of ${validDesigns.mkString(", ")}")
 
     Files.createDirectories(outDir)
@@ -267,7 +270,7 @@ object DitDahSocMain:
 
     for p <- Files.list(rtlDir).iterator().asScala.toSeq if Files.isRegularFile(p) do
       val name = p.getFileName.toString
-      val isFormal = name.contains("Formal") && (name.startsWith("layers-") || name.endsWith(".sv"))
+      val isFormal = (name.contains("_Formal") || name.contains("-Formal")) && (name.startsWith("layers-") || name.endsWith(".sv"))
       val isNonSynthLayer = name.startsWith("layers-") || name.startsWith("ref_") || name.endsWith("_DV.sv") || name.contains("_Formal")
       if isFormal && formalLayers then
         Files.move(p, formalDir.resolve(name), StandardCopyOption.REPLACE_EXISTING)

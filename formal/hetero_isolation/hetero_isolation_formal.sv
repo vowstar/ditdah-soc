@@ -153,12 +153,14 @@ module hetero_isolation_formal (
                     $past(mcu_ar_addr[31:12]) == 20'h10020 ||
                     ($past(mcu_ar_addr) >= 32'h0c00_0000 && $past(mcu_ar_addr) < 32'h1000_0000)) begin
                     assert (mcu_r_valid && mcu_r_resp == 2'b11 && m_ar_valid == 3'b000);
+                    cover (mcu_r_valid && mcu_r_resp == 2'b11 && m_ar_valid == 3'b000);
                 end
             end
             // E1/E2 low SRAM addresses read by A1 strictly return DECERR (2'b11) without hitting any A1 slave
             if (!$past(reset_reset) && $past(a1_ar_valid && a1_ar_ready)) begin
                 if ($past(a1_ar_addr) < 34'h0001_0000) begin
                     assert (a1_r_valid && a1_r_resp == 2'b11 && a1m_ar_valid == 5'b00000);
+                    cover (a1_r_valid && a1_r_resp == 2'b11 && a1m_ar_valid == 5'b00000);
                 end
             end
         end

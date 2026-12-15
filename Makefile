@@ -77,10 +77,8 @@ sim-hetero: $(BUILD_DIR)/hetero_a1_e1_e2/rtl/filelist.f sw-smoke
 sim-all: sim-e1 sim-e2 sim-a1 sim-hetero
 
 formal:
-	$(ELABORATE) --design hetero_a1_e1_e2 --output $(BUILD_DIR)/hetero_formal --formal-layers
-	cd formal/clint_timer32 && $(SBY) -f -d ../../$(BUILD_DIR)/formal/clint_timer32 clint_timer32.sby prove
-	cd formal/uart_capture_bridge && $(SBY) -f -d ../../$(BUILD_DIR)/formal/uart_capture_bridge uart_capture_bridge.sby prove
-	cd formal/hetero_isolation && $(SBY) -f -d ../../$(BUILD_DIR)/formal/hetero_isolation hetero_isolation.sby prove
+	$(ELABORATE) --design formal_ips --output $(BUILD_DIR)/formal_ips --formal-layers
+	$(PYTHON) formal/run_formal.py --rtl-dir $(BUILD_DIR)/formal_ips/rtl --work-dir $(BUILD_DIR)/formal
 
 bootrom:
 	$(PYTHON) sw/bootrom/gen_bootrom.py --harts 4 --vlen 256 --sv48 --ram-mb 40 --clk-hz 40000000 --output-dir $(BUILD_DIR)/bootrom_4h

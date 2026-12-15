@@ -126,6 +126,7 @@ object DitDahUartRxTap
 
     DitDahSocFormal.safety(parameter.enableFormalLayers):
       DitDahSocFormal.assertActive(cnt <= fullReload, "uart_tap_cnt_bounded")
+      DitDahSocFormal.assertActive(!byteValid | (state === 0.U(2)), "uart_tap_valid_only_in_idle")
       val prevValid = RegInit(false.B)
       prevValid := byteValid
       DitDahSocFormal.assertActive(!(prevValid & byteValid), "uart_tap_single_cycle_pulse")
