@@ -25,6 +25,7 @@ module clint_timer32_formal (
     logic        axi_ar_ready, axi_r_valid;
     logic [31:0] axi_r_bits_data;
     logic        msip_lines, mtip_lines;
+    logic [63:0] timeValue_value;
 
     DitDahClintTimer32 dut (
         .clock_clock     (clock_clock),
@@ -50,7 +51,8 @@ module clint_timer32_formal (
         .axi_r_bits_data (axi_r_bits_data),
         .axi_r_bits_resp (axi_r_bits_resp),
         .msip_lines      (msip_lines),
-        .mtip_lines      (mtip_lines)
+        .mtip_lines      (mtip_lines),
+        .timeValue_value (timeValue_value)
     );
 
     logic past_valid;

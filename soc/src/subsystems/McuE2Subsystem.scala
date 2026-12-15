@@ -52,10 +52,11 @@ class DitDahE2AxiLiteCoreIO(p: DitDahE2AxiLiteCoreParameter) extends HWBundle(p)
   val clock  = Flipped(new ClockBundle)
   val reset  = Flipped(new ResetBundle)
   val axi    = Aligned(new Axi4LiteBundle(32, 32))
-  val msip   = Flipped(new IrqLinesBundle(1))
-  val mtip   = Flipped(new IrqLinesBundle(1))
-  val meip   = Flipped(new IrqLinesBundle(1))
-  val status = Aligned(new McuE2StatusBundle)
+  val msip      = Flipped(new IrqLinesBundle(1))
+  val mtip      = Flipped(new IrqLinesBundle(1))
+  val meip      = Flipped(new IrqLinesBundle(1))
+  val timeValue = Flipped(new TimeValueBundle)
+  val status    = Aligned(new McuE2StatusBundle)
 
 @hwGenerator
 object DitDahE2AxiLiteCore
@@ -77,7 +78,7 @@ object DitDahE2AxiLiteCore
     cpu.io.msip  :<= io.msip
     cpu.io.mtip  :<= io.mtip
     cpu.io.meip  :<= io.meip
-    cpu.io.timeValue := 0.U(64)
+    cpu.io.timeValue := io.timeValue.value
 
     adapter.io.clock :<= io.clock
     adapter.io.reset :<= io.reset
@@ -216,11 +217,12 @@ object McuE2Subsystem:
         val msip = inward(InterruptProtocol).fixed(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))
         val mtip = inward(InterruptProtocol).fixed(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))
         val meip = inward(InterruptProtocol).fixed(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))
+        val timeValue = inward(TimeValueProtocol).fixed(Endpoint((), TimeValueProtocol.Facts(sysClk, sysRst)))
         val status = outward(SocStatusProtocol).derive(clock) { c =>
           c.facts.toRight("DitDahE2 status requires clock").map(cf => Endpoint((), SocStatusProtocol.Facts(cf)))
         }
         parameters { _ => Right(cfg.coreParameter) }
-        (clock = clock, reset = reset, axi = axi, msip = msip, mtip = mtip, meip = meip, status = status)
+        (clock = clock, reset = reset, axi = axi, msip = msip, mtip = mtip, meip = meip, timeValue = timeValue, status = status)
       }
 
       val xbar = generator(xbarDef)(using name = "e2_xbar") {
@@ -287,10 +289,15 @@ object McuE2Subsystem:
             case (Some(cf), Some(rf)) => Right(Endpoint(1, InterruptProtocol.SourceFacts(cf, rf, IrqTrigger.LevelHigh)))
             case _ => Left("E2 CLINT mtip requires bound clock and reset")
         }
+        val timeValue = outward(TimeValueProtocol).derive((clock, reset)) { case (c, r) =>
+          (c.facts, r.facts) match
+            case (Some(cf), Some(rf)) => Right(Endpoint((), TimeValueProtocol.Facts(cf, rf)))
+            case _ => Left("E2 CLINT timeValue requires bound clock and reset")
+        }
         parameters { _ =>
           Right(DitDahClintTimer32Parameter(baseAddress = cfg.clintRegion.base.toLong, enableFormalLayers = cfg.enableFormalLayers))
         }
-        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip)
+        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip, timeValue = timeValue)
       }
 
       val bridge = generator(bridgeDef)(using name = "e2_uart_bridge") {
@@ -383,6 +390,7 @@ object McuE2Subsystem:
       cpu.msip       <-- clint.msip
       cpu.mtip       <-- clint.mtip
       cpu.meip       <-- uart.irq
+      cpu.timeValue  <-- clint.timeValue
 
       val clockB = clkDist.in.boundary(Endpoint((), sysClk))(using name = "clock")
       val resetB = rstDist.in.boundary(Endpoint(rstShape, sysRst))(using name = "reset")

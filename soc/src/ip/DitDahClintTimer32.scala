@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 package com.vowstar.ditdah.soc.ip
 
-import com.vowstar.ditdah.protocol.{Axi4LiteBundle, ClockBundle, IrqLinesBundle, PulseBundle, ResetBundle}
+import com.vowstar.ditdah.protocol.{Axi4LiteBundle, ClockBundle, IrqLinesBundle, PulseBundle, ResetBundle, TimeValueBundle}
 import me.jiuyang.zaozi.*
 import me.jiuyang.zaozi.default.{*, given}
 import me.jiuyang.zaozi.reftpe.*
@@ -31,8 +31,9 @@ class DitDahClintTimer32IO(parameter: DitDahClintTimer32Parameter) extends HWBun
   val reset    = Flipped(new ResetBundle)
   val timeTick = Flipped(new PulseBundle)
   val axi      = Flipped(new Axi4LiteBundle(parameter.addressBits, parameter.dataBits))
-  val msip     = Aligned(new IrqLinesBundle(1))
-  val mtip     = Aligned(new IrqLinesBundle(1))
+  val msip      = Aligned(new IrqLinesBundle(1))
+  val mtip      = Aligned(new IrqLinesBundle(1))
+  val timeValue = Aligned(new TimeValueBundle)
 
 @generator
 object DitDahClintTimer32
@@ -173,8 +174,9 @@ object DitDahClintTimer32
       rData := rdMux
     }
 
-    io.msip.lines := msipReg.asBits.asUInt
-    io.mtip.lines := (mtime >= mtimecmp).asBits.asUInt
+    io.msip.lines      := msipReg.asBits.asUInt
+    io.mtip.lines      := (mtime >= mtimecmp).asBits.asUInt
+    io.timeValue.value := mtime
 
     DitDahSocFormal.assume(parameter.enableFormalLayers):
       DitDahSocFormal.assumeDecoupledStable(
@@ -205,6 +207,7 @@ object DitDahClintTimer32
       DitDahSocFormal.assertActive(!(io.axi.b.valid & io.axi.w.ready), "clint_b_excludes_w_ready")
       DitDahSocFormal.assertActive(!(io.axi.r.valid & io.axi.ar.ready), "clint_r_excludes_ar_ready")
       DitDahSocFormal.assertActive(io.mtip.lines.asBits.bit(0) === (mtime >= mtimecmp), "clint_mtip_eq_cmp")
+      DitDahSocFormal.assertActive(io.timeValue.value === mtime, "clint_time_value_eq_mtime")
 
       val prevValid = RegInit(false.B)
       val prevMtime = RegInit(0.U(64))

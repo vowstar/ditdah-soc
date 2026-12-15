@@ -139,8 +139,13 @@ object FormalIpsSoc:
             case (Some(cf), Some(rf)) => Right(Endpoint(1, InterruptProtocol.SourceFacts(cf, rf)))
             case _ => Left("clint mtip")
         }
+        val timeValue = outward(TimeValueProtocol).derive((clock, reset)) { case (c, r) =>
+          (c.facts, r.facts) match
+            case (Some(cf), Some(rf)) => Right(Endpoint((), TimeValueProtocol.Facts(cf, rf)))
+            case _ => Left("clint timeValue")
+        }
         parameters { _ => Right(DitDahClintTimer32Parameter(clintRegion.base.toLong, enableFormalLayers = enableFormalLayers)) }
-        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip)
+        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip, timeValue = timeValue)
       }
 
       val l2a = generator(l2aBridgeDef)(using name = "ip_l2a_bridge") {
@@ -277,6 +282,7 @@ object FormalIpsSoc:
       uartBridge.ch1.boundary(Endpoint((), UartTapByteProtocol.Facts(sysClk, sysRst)))(using name = "ubridge_ch1")
       clint.msip.boundary(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))(using name = "clint_msip")
       clint.mtip.boundary(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))(using name = "clint_mtip")
+      clint.timeValue.boundary(Endpoint((), TimeValueProtocol.Facts(sysClk, sysRst)))(using name = "clint_time_value")
       a1Router.cpu.boundary(Endpoint(axiShape, Axi4Protocol.MasterFacts(sysClk, sysRst, maxBurstLen = 8)))(using name = "a1_cpu")
       a1Router.mem.boundary(Endpoint(axiShape, Axi4Protocol.SlaveFacts(sysClk, sysRst, a1MemRegions, maxBurstLen = 256)))(using name = "a1_mem")
       a1Router.uart.boundary(Endpoint(axiShape, Axi4Protocol.SlaveFacts(sysClk, sysRst, Vector(a1UartRegion), maxBurstLen = 256)))(using name = "a1_uart")

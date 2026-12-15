@@ -65,6 +65,7 @@ object McuE1Subsystem:
   private val xbarDef     = zaozi(DitDahAxiLiteXbar32)
   private val sramDef     = zaozi(DitDahAxiLiteSram32)
   private val clintDef    = zaozi(DitDahClintTimer32)
+  private val timeSinkDef = zaozi(DitDahTimeValueSink)
   private val bridgeDef   = zaozi(DitDahAxiLiteToAxi4Bridge)
   private val uartDef     = zaozi(DitDahA1Uart16550)
 
@@ -238,10 +239,21 @@ object McuE1Subsystem:
             case (Some(cf), Some(rf)) => Right(Endpoint(1, InterruptProtocol.SourceFacts(cf, rf, IrqTrigger.LevelHigh)))
             case _ => Left("E1 CLINT mtip requires bound clock and reset")
         }
+        val timeValue = outward(TimeValueProtocol).derive((clock, reset)) { case (c, r) =>
+          (c.facts, r.facts) match
+            case (Some(cf), Some(rf)) => Right(Endpoint((), TimeValueProtocol.Facts(cf, rf)))
+            case _ => Left("E1 CLINT timeValue requires bound clock and reset")
+        }
         parameters { _ =>
           Right(DitDahClintTimer32Parameter(baseAddress = cfg.clintRegion.base.toLong, enableFormalLayers = cfg.enableFormalLayers))
         }
-        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip)
+        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip, timeValue = timeValue)
+      }
+
+      val timeSink = generator(timeSinkDef)(using name = "e1_time_sink") {
+        val in = inward(TimeValueProtocol).fixed(Endpoint((), TimeValueProtocol.Facts(sysClk, sysRst)))
+        parameters { _ => Right(DitDahTimeValueSinkParameter()) }
+        (in = in)
       }
 
       val bridge = generator(bridgeDef)(using name = "e1_uart_bridge") {
@@ -334,6 +346,7 @@ object McuE1Subsystem:
       cpu.msip       <-- clint.msip
       cpu.mtip       <-- clint.mtip
       cpu.meip       <-- uart.irq
+      timeSink.in    <-- clint.timeValue
 
       val clockB = clkDist.in.boundary(Endpoint((), sysClk))(using name = "clock")
       val resetB = rstDist.in.boundary(Endpoint(rstShape, sysRst))(using name = "reset")

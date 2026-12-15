@@ -3,8 +3,9 @@
 //
 // Bare-metal RV32IMAC/B smoke test for DitDah-E2:
 //   - Configures NS16550A UART2 (0x1000_0000, reg-shift=2, 40 MHz / 115200 baud)
+//   - Verifies rdtime/rdtimeh CSRs match incrementing CLINT mtime (0x0200_bff8)
 //   - Arms CLINT mtimecmp (0x0200_4000) and verifies machine timer IRQ (mtip)
-//   - Prints "E2_OK:MTIP=1\n" over UART2
+//   - Prints "E2_OK:MTIP=1,RDTIME=1\n" over UART2
 
     .section .text.init, "ax"
     .global _start
@@ -32,11 +33,42 @@ _start:
     li      t0, 0x07
     sw      t0, 0x08(s1)
 
-    // Arm CLINT timer at 0x0200_0000: mtimecmp = mtime + 5 ticks
+    // Verify rdtime/rdtimeh match CLINT MMIO mtime at 0x0200_bff8 / 0x0200_bffc
     li      s2, 0x02000000
     li      t1, 0xBFF8
     add     t1, s2, t1
-    lw      t2, 0(t1)
+    li      t4, 0x5A
+    sw      t4, 4(t1)           // mtime_hi = 0x5A
+    csrr    t5, timeh           // rdtimeh
+    bne     t5, t4, trap_fail
+    sw      zero, 4(t1)         // restore mtime_hi = 0
+    csrr    t5, timeh
+    bnez    t5, trap_fail
+
+    // Wait for rdtime to become non-zero and increment while tracking MMIO mtime_lo
+    li      t6, 4096
+wait_rdtime_nz:
+    csrr    t4, time
+    bnez    t4, got_rdtime_nz
+    addi    t6, t6, -1
+    beqz    t6, trap_fail
+    j       wait_rdtime_nz
+got_rdtime_nz:
+    li      t6, 4096
+wait_rdtime_inc:
+    csrr    t5, time
+    bltu    t4, t5, got_rdtime_inc
+    addi    t6, t6, -1
+    beqz    t6, trap_fail
+    j       wait_rdtime_inc
+got_rdtime_inc:
+    lw      t2, 0(t1)           // MMIO mtime_lo immediately after rdtime
+    bltu    t2, t5, trap_fail   // mtime_lo must be >= earlier rdtime
+    sub     t6, t2, t5
+    li      t4, 8
+    bgeu    t6, t4, trap_fail   // delta must stay tightly bounded
+
+    // Arm CLINT timer at 0x0200_0000: mtimecmp = mtime + 5 ticks
     addi    t2, t2, 5
     li      t3, 0x4000
     add     t3, s2, t3
@@ -90,6 +122,6 @@ uart_puts:
 
     .section .rodata
 msg_ok:
-    .asciz "E2_OK:MTIP=1\n"
+    .asciz "E2_OK:MTIP=1,RDTIME=1\n"
 msg_fail:
     .asciz "E2_FAIL\n"

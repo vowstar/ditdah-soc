@@ -816,6 +816,46 @@ object PulseProtocol extends Protocol:
   def portType(edge: Edge): ProtocolInterface.Bundle =
     ProtocolInterface.Bundle(Vector(ProtocolInterface.Field("tick", ProtocolInterface.Bool)))
 
+object TimeValueProtocol extends Protocol:
+  type ClockRef = DomainRef[ClockDomain.type]
+  type ResetRef = DomainRef[ResetDomain.type]
+
+  final case class Facts(
+    clock: ClockRef,
+    reset: ResetRef
+  ) derives Writer
+
+  type Down = Endpoint[Unit, Facts]
+  type Up   = Endpoint[Unit, Facts]
+  type Edge = Unit
+
+  def negotiate(down: Down, up: Up, check: Protocol.Check): Edge =
+    for f <- down.facts ++ up.facts do
+      check(
+        for rp <- f.reset.properties; _ <- f.clock.properties yield rp.clock == f.clock,
+        s"time value reset ${f.reset} is not synchronized to clock ${f.clock}"
+      )
+    for d <- down.facts; u <- up.facts do
+      check(
+        for _ <- d.clock.properties; _ <- u.clock.properties yield d.clock == u.clock,
+        s"time value clock domain mismatch: source ${d.clock} vs sink ${u.clock}"
+      )
+      check(
+        for _ <- d.reset.properties; _ <- u.reset.properties yield d.reset == u.reset,
+        s"time value reset domain mismatch: source ${d.reset} vs sink ${u.reset}"
+      )
+    ()
+
+  override def mapDomains(down: Down, up: Up, edge: Edge)(f: DomainMap): (Down, Up, Edge) =
+    (
+      down.map(identity, d => d.copy(clock = f(d.clock), reset = f(d.reset))),
+      up.map(identity, u => u.copy(clock = f(u.clock), reset = f(u.reset))),
+      edge
+    )
+
+  def portType(edge: Edge): ProtocolInterface.Bundle =
+    ProtocolInterface.Bundle(Vector(ProtocolInterface.Field("value", ProtocolInterface.UInt(64))))
+
 object JtagProtocol extends Protocol:
   type ClockRef = DomainRef[ClockDomain.type]
 

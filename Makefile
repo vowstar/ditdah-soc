@@ -62,7 +62,7 @@ sim-e1: $(BUILD_DIR)/single_e1/rtl/filelist.f $(SW_BUILD)/smoke_e1.bin
 	$(PYTHON) $(SIM_SCRIPT) --design single_e1 --e1-bin $(SW_BUILD)/smoke_e1.bin --expect-uart1 "E1_OK:MTIP=1"
 
 sim-e2: $(BUILD_DIR)/single_e2/rtl/filelist.f $(SW_BUILD)/smoke_e2.bin
-	$(PYTHON) $(SIM_SCRIPT) --design single_e2 --e2-bin $(SW_BUILD)/smoke_e2.bin --expect-uart2 "E2_OK:MTIP=1"
+	$(PYTHON) $(SIM_SCRIPT) --design single_e2 --e2-bin $(SW_BUILD)/smoke_e2.bin --expect-uart2 "E2_OK:MTIP=1,RDTIME=1"
 
 sim-a1: $(BUILD_DIR)/single_a1/rtl/filelist.f $(SW_BUILD)/smoke_a1.bin
 	$(PYTHON) $(SIM_SCRIPT) --design single_a1 --a1-bin $(SW_BUILD)/smoke_a1.bin --expect-uart0 "A1_OK:MTIP=1,PLIC=1,BRIDGE=1"
@@ -72,7 +72,7 @@ sim-hetero: $(BUILD_DIR)/hetero_a1_e1_e2/rtl/filelist.f sw-smoke
 		--a1-bin $(SW_BUILD)/smoke_a1.bin --e1-bin $(SW_BUILD)/smoke_e1.bin --e2-bin $(SW_BUILD)/smoke_e2.bin \
 		--expect-uart0 "A1_OK:MTIP=1,PLIC=1,BRIDGE=1" \
 		--expect-uart1 "E1_OK:MTIP=1" \
-		--expect-uart2 "E2_OK:MTIP=1"
+		--expect-uart2 "E2_OK:MTIP=1,RDTIME=1"
 
 sim-all: sim-e1 sim-e2 sim-a1 sim-hetero
 

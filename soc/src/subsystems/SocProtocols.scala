@@ -253,3 +253,20 @@ object DitDahUartTapTieOff
     io.ch0.data  := 0.U(8)
     io.ch1.valid := false.B
     io.ch1.data  := 0.U(8)
+
+case class DitDahTimeValueSinkParameter(dummy: Int = 0) extends Parameter derives ReadWriter
+
+class DitDahTimeValueSinkLayers(p: DitDahTimeValueSinkParameter) extends LayerInterface(p):
+  def layers = Seq.empty
+class DitDahTimeValueSinkProbe(p: DitDahTimeValueSinkParameter)
+    extends DVBundle[DitDahTimeValueSinkParameter, DitDahTimeValueSinkLayers](p)
+
+class DitDahTimeValueSinkIO(p: DitDahTimeValueSinkParameter) extends HWBundle(p):
+  val in = Flipped(new TimeValueBundle)
+
+@generator
+object DitDahTimeValueSink
+    extends Generator[DitDahTimeValueSinkParameter, DitDahTimeValueSinkLayers, DitDahTimeValueSinkIO, DitDahTimeValueSinkProbe]:
+  override def moduleName(p: DitDahTimeValueSinkParameter): String = "DitDahTimeValueSink"
+  def architecture(p: DitDahTimeValueSinkParameter) =
+    val _ = summon[Interface[DitDahTimeValueSinkIO]]

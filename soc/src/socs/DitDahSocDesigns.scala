@@ -213,6 +213,7 @@ object HeteroA1E1E2Soc:
   private val xbar32Def    = zaozi(DitDahAxiLiteXbar32)
   private val sram32Def    = zaozi(DitDahAxiLiteSram32)
   private val clint32Def   = zaozi(DitDahClintTimer32)
+  private val timeSinkDef  = zaozi(DitDahTimeValueSink)
   private val l2aBridgeDef = zaozi(DitDahAxiLiteToAxi4Bridge)
   private val teeDef       = zaozi(DitDahUartTee)
   private val tapDef       = zaozi(DitDahUartRxTap)
@@ -539,8 +540,14 @@ object HeteroA1E1E2Soc:
         val axi = inward(Axi4LiteProtocol).fixed(Endpoint(liteShape, Axi4LiteProtocol.SlaveFacts(sysClk, sysRst, Vector(e1Cfg.clintRegion))))
         val msip = outward(InterruptProtocol).derive((clock, reset)) { case (c, r) => (c.facts, r.facts) match { case (Some(cf), Some(rf)) => Right(Endpoint(1, InterruptProtocol.SourceFacts(cf, rf))); case _ => Left("E1 msip") } }
         val mtip = outward(InterruptProtocol).derive((clock, reset)) { case (c, r) => (c.facts, r.facts) match { case (Some(cf), Some(rf)) => Right(Endpoint(1, InterruptProtocol.SourceFacts(cf, rf))); case _ => Left("E1 mtip") } }
+        val timeValue = outward(TimeValueProtocol).derive((clock, reset)) { case (c, r) => (c.facts, r.facts) match { case (Some(cf), Some(rf)) => Right(Endpoint((), TimeValueProtocol.Facts(cf, rf))); case _ => Left("E1 timeValue") } }
         parameters { _ => Right(DitDahClintTimer32Parameter(e1Cfg.clintRegion.base.toLong, enableFormalLayers = enableFormalLayers)) }
-        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip)
+        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip, timeValue = timeValue)
+      }
+      val e1TimeSink = generator(timeSinkDef)(using name = "e1_time_sink") {
+        val in = inward(TimeValueProtocol).fixed(Endpoint((), TimeValueProtocol.Facts(sysClk, sysRst)))
+        parameters { _ => Right(DitDahTimeValueSinkParameter()) }
+        (in = in)
       }
       val e1Bridge = generator(l2aBridgeDef)(using name = "e1_uart_bridge") {
         val clock = inward(ClockProtocol).fixed(Endpoint((), sysClk))
@@ -570,6 +577,7 @@ object HeteroA1E1E2Soc:
       e1Xbar.cpu <-- e1Cpu.axi; e1Sram.axi <-- e1Xbar.sram; e1Clint.axi <-- e1Xbar.clint
       e1Bridge.lite <-- e1Xbar.uart; e1Uart.axi <-- e1Bridge.axi
       e1Cpu.msip <-- e1Clint.msip; e1Cpu.mtip <-- e1Clint.mtip; e1Cpu.meip <-- e1Uart.irq
+      e1TimeSink.in <-- e1Clint.timeValue
 
       // ================= E2 MCU Domain =================
       val e2Clk = generator(fanClkDef)(using name = "e2_clk_dist") {
@@ -618,9 +626,10 @@ object HeteroA1E1E2Soc:
         val msip = inward(InterruptProtocol).fixed(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))
         val mtip = inward(InterruptProtocol).fixed(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))
         val meip = inward(InterruptProtocol).fixed(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))
+        val timeValue = inward(TimeValueProtocol).fixed(Endpoint((), TimeValueProtocol.Facts(sysClk, sysRst)))
         val status = outward(SocStatusProtocol).derive(clock)(c => c.facts.toRight("E2 status").map(cf => Endpoint((), SocStatusProtocol.Facts(cf))))
         parameters { _ => Right(e2Cfg.coreParameter) }
-        (clock = clock, reset = reset, axi = axi, msip = msip, mtip = mtip, meip = meip, status = status)
+        (clock = clock, reset = reset, axi = axi, msip = msip, mtip = mtip, meip = meip, timeValue = timeValue, status = status)
       }
       val e2Xbar = generator(xbar32Def)(using name = "e2_xbar") {
         val clock = inward(ClockProtocol).fixed(Endpoint((), sysClk))
@@ -645,8 +654,9 @@ object HeteroA1E1E2Soc:
         val axi = inward(Axi4LiteProtocol).fixed(Endpoint(liteShape, Axi4LiteProtocol.SlaveFacts(sysClk, sysRst, Vector(e2Cfg.clintRegion))))
         val msip = outward(InterruptProtocol).derive((clock, reset)) { case (c, r) => (c.facts, r.facts) match { case (Some(cf), Some(rf)) => Right(Endpoint(1, InterruptProtocol.SourceFacts(cf, rf))); case _ => Left("E2 msip") } }
         val mtip = outward(InterruptProtocol).derive((clock, reset)) { case (c, r) => (c.facts, r.facts) match { case (Some(cf), Some(rf)) => Right(Endpoint(1, InterruptProtocol.SourceFacts(cf, rf))); case _ => Left("E2 mtip") } }
+        val timeValue = outward(TimeValueProtocol).derive((clock, reset)) { case (c, r) => (c.facts, r.facts) match { case (Some(cf), Some(rf)) => Right(Endpoint((), TimeValueProtocol.Facts(cf, rf))); case _ => Left("E2 timeValue") } }
         parameters { _ => Right(DitDahClintTimer32Parameter(e2Cfg.clintRegion.base.toLong, enableFormalLayers = enableFormalLayers)) }
-        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip)
+        (clock = clock, reset = reset, timeTick = timeTick, axi = axi, msip = msip, mtip = mtip, timeValue = timeValue)
       }
       val e2Bridge = generator(l2aBridgeDef)(using name = "e2_uart_bridge") {
         val clock = inward(ClockProtocol).fixed(Endpoint((), sysClk))
@@ -676,6 +686,7 @@ object HeteroA1E1E2Soc:
       e2Xbar.cpu <-- e2Cpu.axi; e2Sram.axi <-- e2Xbar.sram; e2Clint.axi <-- e2Xbar.clint
       e2Bridge.lite <-- e2Xbar.uart; e2Uart.axi <-- e2Bridge.axi
       e2Cpu.msip <-- e2Clint.msip; e2Cpu.mtip <-- e2Clint.mtip; e2Cpu.meip <-- e2Uart.irq
+      e2Cpu.timeValue <-- e2Clint.timeValue
 
       // ================= Non-intrusive UART Capture Bridge Taps =================
       val e1Tee = generator(teeDef)(using name = "e1_uart_tee") {
