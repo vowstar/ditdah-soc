@@ -14,14 +14,17 @@ object DitDahSocMain:
     "single_e1",
     "single_e2",
     "hetero_a1_e1_e2",
-    "vu13p_4h_rvv_stress"
+    "vu13p_4h_rvv_stress",
+    "chi_dual_cluster_axi5",
+    "chi_ext_snf_axi5"
   )
 
   private def usage(): Nothing =
     throw IllegalArgumentException(
       s"Usage: ditdah-soc-elaborate --design <${validDesigns.mkString("|")}> " +
         "[--manifest path.toml] --output <dir> [--clock-hz HZ] [--baud N] " +
-        "[--mode negotiate|elaborate] [--formal-layers]"
+        "[--mode negotiate|elaborate] [--formal-layers] " +
+        "[--chi] [--chi-topology Crossbar|Ring] [--chi-stages N] [--chi-lcredit N]"
     )
 
   private def runProcess(cmd: Seq[String], workDir: Path): Unit =
@@ -68,19 +71,49 @@ object DitDahSocMain:
         Files.writeString(rtlDir.resolve("DitDahA1FloatLibrary.sv"), combined)
     }
 
-  private def parseManifestClock(manifestPath: Path): (Option[Long], Option[Int]) =
-    if !Files.isRegularFile(manifestPath) then (None, None)
+  private final case class ManifestOverrides(
+    clockHz: Option[Long] = None,
+    baudRate: Option[Int] = None,
+    chiInterconnect: Option[Boolean] = None,
+    chiTopology: Option[String] = None,
+    chiPipelineStages: Option[Int] = None,
+    chiLCreditDepth: Option[Int] = None
+  )
+
+  private def stripTomlValue(raw: String): String =
+    val noComment = raw.split("#", 2)(0).trim
+    if noComment.length >= 2 && noComment.startsWith("\"") && noComment.endsWith("\"") then
+      noComment.substring(1, noComment.length - 1)
+    else noComment
+
+  private def parseManifest(manifestPath: Path): ManifestOverrides =
+    if !Files.isRegularFile(manifestPath) then ManifestOverrides()
     else
       val lines = Files.readAllLines(manifestPath).asScala
+      var section = ""
       var clkOpt = Option.empty[Long]
       var baudOpt = Option.empty[Int]
+      var chiOpt = Option.empty[Boolean]
+      var chiTopoOpt = Option.empty[String]
+      var chiStagesOpt = Option.empty[Int]
+      var chiCredOpt = Option.empty[Int]
       for raw <- lines do
         val line = raw.trim
-        if line.startsWith("sys_hz") && line.contains("=") then
-          clkOpt = Some(line.split("=", 2)(1).trim.toLong)
-        else if line.startsWith("uart_baud") && line.contains("=") then
-          baudOpt = Some(line.split("=", 2)(1).trim.toInt)
-      (clkOpt, baudOpt)
+        if line.startsWith("[") && line.endsWith("]") then
+          section = line.substring(1, line.length - 1).trim
+        else if !line.startsWith("#") && line.contains("=") then
+          val parts = line.split("=", 2)
+          val key = parts(0).trim
+          val value = stripTomlValue(parts(1))
+          (section, key) match
+            case (_, "sys_hz")                         => clkOpt = Some(value.toLong)
+            case (_, "uart_baud")                      => baudOpt = Some(value.toInt)
+            case ("a1", "chi_interconnect")            => chiOpt = Some(value.toBoolean)
+            case ("a1", "chi_topology")                => chiTopoOpt = Some(value)
+            case ("a1", "chi_pipeline_stages")         => chiStagesOpt = Some(value.toInt)
+            case ("a1", "chi_lcredit_depth")           => chiCredOpt = Some(value.toInt)
+            case _                                     => ()
+      ManifestOverrides(clkOpt, baudOpt, chiOpt, chiTopoOpt, chiStagesOpt, chiCredOpt)
 
   def main(args: Array[String]): Unit =
     var designOpt = Option.empty[String]
@@ -90,6 +123,10 @@ object DitDahSocMain:
     var baudOpt = Option.empty[Int]
     var mode = "elaborate"
     var formalLayers = false
+    var chiOpt = Option.empty[Boolean]
+    var chiTopoOpt = Option.empty[String]
+    var chiStagesOpt = Option.empty[Int]
+    var chiCredOpt = Option.empty[Int]
 
     var i = 0
     while i < args.length do
@@ -108,23 +145,66 @@ object DitDahSocMain:
           mode = args(i + 1); i += 2
         case "--formal-layers" =>
           formalLayers = true; i += 1
+        case "--chi" =>
+          chiOpt = Some(true); i += 1
+        case "--chi-topology" if i + 1 < args.length =>
+          chiTopoOpt = Some(args(i + 1)); i += 2
+        case "--chi-stages" if i + 1 < args.length =>
+          chiStagesOpt = Some(args(i + 1).toInt); i += 2
+        case "--chi-lcredit" if i + 1 < args.length =>
+          chiCredOpt = Some(args(i + 1).toInt); i += 2
         case _ => usage()
 
     val design = designOpt.getOrElse(usage())
     val repoRoot = Path.of(sys.env.getOrElse("DITDAH_SOC_ROOT", ".")).toAbsolutePath.normalize()
     val manifestPath = manifestOpt.getOrElse(repoRoot.resolve(s"designs/$design.toml"))
-    val (mClk, mBaud) = parseManifestClock(manifestPath)
-    val clockHz = clockHzOpt.orElse(mClk).getOrElse(40000000L)
-    val baudRate = baudOpt.orElse(mBaud).getOrElse(115200)
+    val manifest = parseManifest(manifestPath)
+    val clockHz = clockHzOpt.orElse(manifest.clockHz).getOrElse(40000000L)
+    val baudRate = baudOpt.orElse(manifest.baudRate).getOrElse(115200)
+    val chiInterconnect = chiOpt.orElse(manifest.chiInterconnect).getOrElse(false)
+    val chiTopology = chiTopoOpt.orElse(manifest.chiTopology).getOrElse("Crossbar")
+    val chiPipelineStages = chiStagesOpt.orElse(manifest.chiPipelineStages).getOrElse(1)
+    val chiLCreditDepth = chiCredOpt.orElse(manifest.chiLCreditDepth).getOrElse(4)
     val outDir = outputDirOpt.getOrElse(repoRoot.resolve(s"build/$design")).toAbsolutePath.normalize()
 
     val built = design match
-      case "single_a1"           => SingleA1Soc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
-      case "single_e1"           => SingleE1Soc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
-      case "single_e2"           => SingleE2Soc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
-      case "hetero_a1_e1_e2"     => HeteroA1E1E2Soc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
-      case "vu13p_4h_rvv_stress" => Vu13p4hRvvStressSoc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
-      case other                 => throw IllegalArgumentException(s"Unknown design '$other'; expected one of ${validDesigns.mkString(", ")}")
+      case "single_a1" =>
+        SingleA1Soc.build(
+          clockHz,
+          baudRate,
+          enableFormalLayers = formalLayers,
+          chiInterconnect = chiInterconnect,
+          chiTopology = chiTopology,
+          chiPipelineStages = chiPipelineStages,
+          chiLCreditDepth = chiLCreditDepth
+        )
+      case "single_e1" => SingleE1Soc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
+      case "single_e2" => SingleE2Soc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
+      case "hetero_a1_e1_e2" =>
+        HeteroA1E1E2Soc.build(
+          clockHz,
+          baudRate,
+          enableFormalLayers = formalLayers,
+          chiInterconnect = chiInterconnect,
+          chiTopology = chiTopology,
+          chiPipelineStages = chiPipelineStages,
+          chiLCreditDepth = chiLCreditDepth
+        )
+      case "vu13p_4h_rvv_stress" =>
+        Vu13p4hRvvStressSoc.build(
+          clockHz,
+          baudRate,
+          enableFormalLayers = formalLayers,
+          chiInterconnect = chiInterconnect,
+          chiTopology = chiTopology,
+          chiPipelineStages = chiPipelineStages,
+          chiLCreditDepth = chiLCreditDepth
+        )
+      case "chi_dual_cluster_axi5" =>
+        ChiDualClusterAxi5Soc.build(chiTopology = chiTopology)
+      case "chi_ext_snf_axi5" =>
+        ChiExtSnfAxi5Soc.build()
+      case other => throw IllegalArgumentException(s"Unknown design '$other'; expected one of ${validDesigns.mkString(", ")}")
 
     Files.createDirectories(outDir)
     Files.writeString(outDir.resolve("addr_map.json"), ujson.write(built.addrMap, indent = 2) + "\n")

@@ -3,6 +3,7 @@
 package com.vowstar.ditdah.soc
 
 import com.vowstar.ditdah.a1.{
+  DitDahA1ChiExtSyntheke,
   DitDahA1Module,
   DitDahA1Parameter,
   DitDahA1StressGen,
@@ -49,7 +50,11 @@ object SingleA1Soc:
     clockHz: Long = 40000000L,
     baudRate: Int = 115200,
     ramBytes: BigInt = BigInt("00100000", 16),
-    enableFormalLayers: Boolean = false
+    enableFormalLayers: Boolean = false,
+    chiInterconnect: Boolean = false,
+    chiTopology: String = "Crossbar",
+    chiPipelineStages: Int = 1,
+    chiLCreditDepth: Int = 4
   ): SocBuildResult =
     val cfg = AppA1Subsystem.sim1hConfig(
       clockHz = clockHz,
@@ -58,7 +63,11 @@ object SingleA1Soc:
       enableStressGen = true,
       enableUartBridge = true,
       exposeUbridgeTaps = false,
-      enableFormalLayers = enableFormalLayers
+      enableFormalLayers = enableFormalLayers,
+      chiInterconnect = chiInterconnect,
+      chiTopology = chiTopology,
+      chiPipelineStages = chiPipelineStages,
+      chiLCreditDepth = chiLCreditDepth
     ).copy(moduleName = "DitDahSocSingleA1")
 
     val resolved = AppA1Subsystem.build(cfg).negotiate
@@ -84,6 +93,8 @@ object SingleA1Soc:
           "uart_baud" -> ujson.Num(baudRate),
           "reset_vector" -> ujson.Str(f"0x${cfg.cpu.resetVector}%x"),
           "coherent_dma" -> ujson.Bool(cfg.cpu.enableCoherentDmaPort),
+          "chi_interconnect" -> ujson.Bool(cfg.cpu.chiInterconnect),
+          "chi_topology" -> ujson.Str(cfg.cpu.chiTopology),
           "regions" -> writeJs(a1Regions)
         )
       )
@@ -210,7 +221,11 @@ object HeteroA1E1E2Soc:
     clockHz: Long = 40000000L,
     baudRate: Int = 115200,
     ramBytes: BigInt = BigInt("00100000", 16),
-    enableFormalLayers: Boolean = false
+    enableFormalLayers: Boolean = false,
+    chiInterconnect: Boolean = false,
+    chiTopology: String = "Crossbar",
+    chiPipelineStages: Int = 1,
+    chiLCreditDepth: Int = 4
   ): SocBuildResult =
     val a1Cfg = AppA1Subsystem.sim1hConfig(
       clockHz = clockHz,
@@ -219,7 +234,11 @@ object HeteroA1E1E2Soc:
       enableStressGen = true,
       enableUartBridge = true,
       exposeUbridgeTaps = true,
-      enableFormalLayers = enableFormalLayers
+      enableFormalLayers = enableFormalLayers,
+      chiInterconnect = chiInterconnect,
+      chiTopology = chiTopology,
+      chiPipelineStages = chiPipelineStages,
+      chiLCreditDepth = chiLCreditDepth
     )
     val e1Cfg = McuE1Config(clockHz = clockHz, baudRate = baudRate, enableFormalLayers = enableFormalLayers)
     val e2Cfg = McuE2Config(clockHz = clockHz, baudRate = baudRate, enableFormalLayers = enableFormalLayers)
@@ -738,6 +757,8 @@ object HeteroA1E1E2Soc:
           "uart_baud" -> ujson.Num(baudRate),
           "reset_vector" -> ujson.Str(f"0x${a1Cfg.cpu.resetVector}%x"),
           "coherent_dma" -> ujson.Bool(a1Cfg.cpu.enableCoherentDmaPort),
+          "chi_interconnect" -> ujson.Bool(a1Cfg.cpu.chiInterconnect),
+          "chi_topology" -> ujson.Str(a1Cfg.cpu.chiTopology),
           "regions" -> writeJs(a1Regions)
         ),
         "e1" -> ujson.Obj(
@@ -772,13 +793,21 @@ object Vu13p4hRvvStressSoc:
     clockHz: Long = 40000000L,
     baudRate: Int = 115200,
     ramBytes: BigInt = BigInt("02800000", 16),
-    enableFormalLayers: Boolean = false
+    enableFormalLayers: Boolean = false,
+    chiInterconnect: Boolean = false,
+    chiTopology: String = "Crossbar",
+    chiPipelineStages: Int = 1,
+    chiLCreditDepth: Int = 4
   ): SocBuildResult =
     val cfg = AppA1Subsystem.vu13p4hStressConfig(
       clockHz = clockHz,
       baudRate = baudRate,
       ramBytes = ramBytes,
-      enableFormalLayers = enableFormalLayers
+      enableFormalLayers = enableFormalLayers,
+      chiInterconnect = chiInterconnect,
+      chiTopology = chiTopology,
+      chiPipelineStages = chiPipelineStages,
+      chiLCreditDepth = chiLCreditDepth
     )
     val resolved = AppA1Subsystem.build(cfg).negotiate
     require(
@@ -803,6 +832,8 @@ object Vu13p4hRvvStressSoc:
           "uart_baud" -> ujson.Num(baudRate),
           "reset_vector" -> ujson.Str(f"0x${cfg.cpu.resetVector}%x"),
           "coherent_dma" -> ujson.Bool(cfg.cpu.enableCoherentDmaPort),
+          "chi_interconnect" -> ujson.Bool(cfg.cpu.chiInterconnect),
+          "chi_topology" -> ujson.Str(cfg.cpu.chiTopology),
           "regions" -> writeJs(a1Regions)
         )
       )
@@ -817,3 +848,64 @@ object Vu13p4hRvvStressSoc:
       "cpuParameter" -> writeJs(cfg.cpu)
     )
     SocBuildResult("vu13p_4h_rvv_stress", cfg.moduleName, resolved, addrMap, spec, Some(cfg.cpu))
+
+object ChiDualClusterAxi5Soc:
+  def build(chiTopology: String = "Crossbar"): SocBuildResult =
+    val topName = "DitDahSocChiDualClusterAxi5"
+    val resolved = DitDahA1ChiExtSyntheke
+      .buildDualClusterWrapper(moduleName = topName, chiTopology = chiTopology)
+      .negotiate
+    require(
+      resolved.pendingConnections.isEmpty,
+      s"ChiDualClusterAxi5Soc unresolved connections: ${resolved.pendingConnections.map(_.checks.mkString("; ")).mkString(", ")}"
+    )
+    val addrMap = ujson.Obj(
+      "design" -> ujson.Str("chi_dual_cluster_axi5"),
+      "top_module" -> ujson.Str(topName),
+      "external_chi_modes" -> ujson.Arr(ujson.Str("ExposeCoherentPeer"), ujson.Str("ExposeRnf")),
+      "chi_topology" -> ujson.Str(chiTopology),
+      "external_axi5" -> ujson.Obj(
+        "atomic_transactions" -> ujson.Bool(true),
+        "wakeup" -> ujson.Bool(true),
+        "poison" -> ujson.Bool(true)
+      )
+    )
+    val spec = ujson.Obj(
+      "design" -> ujson.Str("chi_dual_cluster_axi5"),
+      "topModule" -> ujson.Str(topName),
+      "topology" -> writeJs(resolved.spec),
+      "domains" -> Export.domains(resolved),
+      "edges" -> ujson.Arr.from(resolved.edges.map(writeJs(_))),
+      "generators" -> ujson.Arr.from(resolved.generatorModules.map(writeJs(_)))
+    )
+    SocBuildResult("chi_dual_cluster_axi5", topName, resolved, addrMap, spec, None)
+
+object ChiExtSnfAxi5Soc:
+  def build(): SocBuildResult =
+    val topName = "DitDahSocChiExtSnfAxi5"
+    val resolved = DitDahA1ChiExtSyntheke
+      .buildExtSnfWrapper(moduleName = topName)
+      .negotiate
+    require(
+      resolved.pendingConnections.isEmpty,
+      s"ChiExtSnfAxi5Soc unresolved connections: ${resolved.pendingConnections.map(_.checks.mkString("; ")).mkString(", ")}"
+    )
+    val addrMap = ujson.Obj(
+      "design" -> ujson.Str("chi_ext_snf_axi5"),
+      "top_module" -> ujson.Str(topName),
+      "external_chi_modes" -> ujson.Arr(ujson.Str("ExposeSnf")),
+      "external_axi5" -> ujson.Obj(
+        "atomic_transactions" -> ujson.Bool(true),
+        "wakeup" -> ujson.Bool(true),
+        "poison" -> ujson.Bool(true)
+      )
+    )
+    val spec = ujson.Obj(
+      "design" -> ujson.Str("chi_ext_snf_axi5"),
+      "topModule" -> ujson.Str(topName),
+      "topology" -> writeJs(resolved.spec),
+      "domains" -> Export.domains(resolved),
+      "edges" -> ujson.Arr.from(resolved.edges.map(writeJs(_))),
+      "generators" -> ujson.Arr.from(resolved.generatorModules.map(writeJs(_)))
+    )
+    SocBuildResult("chi_ext_snf_axi5", topName, resolved, addrMap, spec, None)

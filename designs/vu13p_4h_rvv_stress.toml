@@ -17,7 +17,7 @@ harts = 4
 profile = "vu13p4h"
 addr_bits = 34
 data_bits = 64
-id_bits = 4
+id_bits = 2
 reset_vector = "0x00010000"
 ram_base = "0x80000000"
 ram_size = "0x02800000"
@@ -37,6 +37,10 @@ enable_coherent_dma = true
 vector_vlen = 256
 vector_dlen = 128
 enable_hypervisor = true
+chi_interconnect = true
+chi_topology = "Crossbar"
+chi_pipeline_stages = 1
+chi_lcredit_depth = 4
 
 [e1]
 enabled = false

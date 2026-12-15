@@ -32,13 +32,19 @@ fi
 
 mkdir -p "${LOCAL_OUT}"
 
+TAR_PATHS=(
+  "build/${DESIGN}/rtl_usp"
+  tech/fpga_xilinx_usp
+  targets/fpga_vu13p_pcie
+  sw/bootrom
+)
+if [[ -f "${REPO_ROOT}/build/bootrom_4h/bootrom.hex" ]]; then
+  TAR_PATHS+=("build/bootrom_4h/bootrom.hex")
+fi
+
 echo "[build] Staging Syntheke RTL (${DESIGN}) and VU13P shell to ${FPGA_HOST}:${REMOTE_DIR}"
 ssh "${SSH_OPTS[@]}" "${FPGA_HOST}" "rm -rf '${REMOTE_DIR}' && mkdir -p '${REMOTE_DIR}/out'"
-tar -C "${REPO_ROOT}" -cf - \
-  "build/${DESIGN}/rtl_usp" \
-  tech/fpga_xilinx_usp \
-  targets/fpga_vu13p_pcie \
-  sw/bootrom | \
+tar -C "${REPO_ROOT}" -cf - "${TAR_PATHS[@]}" | \
   ssh "${SSH_OPTS[@]}" "${FPGA_HOST}" "tar -C '${REMOTE_DIR}' -xf -"
 
 echo "[build] Running Vivado batch build (design=${DESIGN}, part=${FPGA_PART})"

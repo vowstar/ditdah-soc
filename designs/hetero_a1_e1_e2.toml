@@ -35,7 +35,11 @@ uart_bridge_base = "0x10020000"
 uart_bridge_size = "0x00001000"
 enable_stress_gen = true
 enable_uart_bridge = true
-enable_coherent_dma = false
+enable_coherent_dma = true
+chi_interconnect = true
+chi_topology = "Crossbar"
+chi_pipeline_stages = 1
+chi_lcredit_depth = 4
 
 [e1]
 enabled = true

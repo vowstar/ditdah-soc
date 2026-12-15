@@ -294,15 +294,24 @@ object AppA1Subsystem:
     enableStressGen: Boolean = true,
     enableUartBridge: Boolean = true,
     exposeUbridgeTaps: Boolean = false,
-    enableFormalLayers: Boolean = false
+    enableFormalLayers: Boolean = false,
+    chiInterconnect: Boolean = false,
+    chiTopology: String = "Crossbar",
+    chiPipelineStages: Int = 1,
+    chiLCreditDepth: Int = 4
   ): AppA1Config =
-    val base =
+    val base0 =
       if enableStressGen then DitDahA1SynthekeFpga.simStressConfig(1, clockHz, baudRate, ramBytes)
       else DitDahA1SynthekeFpga.sim1hConfig(clockHz, baudRate, ramBytes)
+    val base =
+      if chiInterconnect then
+        DitDahA1SynthekeFpga.withChiInterconnect(base0, chiTopology, chiPipelineStages, chiLCreditDepth)
+      else base0
     val cpu = base.cpu.copy(
       memoryRegions = socMemoryRegions(ramBytes, enableStressGen, enableUartBridge),
       enableFormalLayers = enableFormalLayers
     )
+    cpu.validateRtl()
     AppA1Config(
       cpu = cpu,
       clockHz = clockHz,
@@ -321,10 +330,19 @@ object AppA1Subsystem:
     clockHz: Long = 40000000L,
     baudRate: Int = 115200,
     ramBytes: BigInt = BigInt("02800000", 16),
-    enableFormalLayers: Boolean = false
+    enableFormalLayers: Boolean = false,
+    chiInterconnect: Boolean = false,
+    chiTopology: String = "Crossbar",
+    chiPipelineStages: Int = 1,
+    chiLCreditDepth: Int = 4
   ): AppA1Config =
-    val base = DitDahA1SynthekeFpga.vu13p4hStressConfig(clockHz, baudRate, ramBytes)
+    val base0 = DitDahA1SynthekeFpga.vu13p4hStressConfig(clockHz, baudRate, ramBytes)
+    val base =
+      if chiInterconnect then
+        DitDahA1SynthekeFpga.withChiInterconnect(base0, chiTopology, chiPipelineStages, chiLCreditDepth)
+      else base0
     val cpu = base.cpu.copy(enableFormalLayers = enableFormalLayers)
+    cpu.validateRtl()
     AppA1Config(
       moduleName = "DitDahSocVu13p4hRvvStress",
       cpu = cpu,

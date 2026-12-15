@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+
+[design]
+name = "chi_dual_cluster_axi5"
+top_module = "DitDahSocChiDualClusterAxi5"
+description = "Dual-cluster DitDah-A1 SoC connecting ExposeCoherentPeer and ExposeRnf over CHI Issue E with external AXI5 L1 memory port"
+
+[clock]
+sys_hz = 100000000
+
+[a1]
+enabled = true
+chi_interconnect = true
+chi_topology = "Crossbar"
+external_chi_modes = ["ExposeCoherentPeer", "ExposeRnf"]
+external_axi5 = true
+axi5_atomic = true
+axi5_wakeup = true
+axi5_poison = true

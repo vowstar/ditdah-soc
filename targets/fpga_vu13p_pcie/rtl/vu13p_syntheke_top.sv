@@ -10,7 +10,8 @@
 module vu13p_syntheke_top #(
     parameter int unsigned CPU_CLK_MHZ    = 40,
     parameter int unsigned URAM_MB        = 40,
-    parameter int unsigned CASCADE_HEIGHT = 4
+    parameter int unsigned CASCADE_HEIGHT = 4,
+    parameter string       ROM_INIT_FILE  = "bootrom.hex"
 ) (
     input  logic sys_clk100m_p,
     input  logic sys_clk100m_n,
@@ -23,7 +24,7 @@ module vu13p_syntheke_top #(
 );
     localparam int ADDR_WIDTH = 34;
     localparam int DATA_WIDTH = 64;
-    localparam int ID_WIDTH   = 4;
+    localparam int ID_WIDTH   = 2;
 
     logic cpu_clk, soc_rst_n, mmcm_locked;
 
@@ -182,8 +183,83 @@ module vu13p_syntheke_top #(
         .status_sleep           (status_sleep)
     );
 
-    // Static reset-gated mux between JTAG-AXI (load) and A1 main RAM port (run)
+    // Split A1 mem_* reads between BootROM (addr[31]==0, 0x0001_0000) and URAM (addr[31]==1, 0x8000_0000).
+    // Writes target URAM during CPU run (sel_a1==1) or JTAG preload (sel_a1==0).
     wire sel_a1 = cpu_rst_release;
+    wire soc_ar_is_rom = sel_a1 && !a1m_araddr[31];
+
+    logic        rom_arvalid, rom_arready, rom_rvalid, rom_rready, rom_rlast;
+    logic [3:0]  rom_arid, rom_rid;
+    logic [31:0] rom_araddr;
+    logic [7:0]  rom_arlen;
+    logic [2:0]  rom_arsize, rom_arprot;
+    logic [1:0]  rom_arburst, rom_rresp;
+    logic [63:0] rom_rdata;
+    logic        rom_r_inflight;
+
+    always_ff @(posedge cpu_clk) begin
+        if (soc_reset_high) rom_r_inflight <= 1'b0;
+        else if (rom_arvalid && rom_arready) rom_r_inflight <= 1'b1;
+        else if (rom_rvalid && rom_rready && rom_rlast) rom_r_inflight <= 1'b0;
+    end
+
+    DitDahA1BootRom #(
+        .ADDR_WIDTH   (32),
+        .DATA_WIDTH   (64),
+        .ID_WIDTH     (4),
+        .ROM_INIT_FILE(ROM_INIT_FILE)
+    ) u_bootrom (
+        .clk_i        (cpu_clk),
+        .rst_n        (soc_rst_n),
+        .s_axi_awvalid(1'b0),
+        .s_axi_awready(),
+        .s_axi_awid   (4'd0),
+        .s_axi_awaddr (32'd0),
+        .s_axi_awlen  (8'd0),
+        .s_axi_awsize (3'd3),
+        .s_axi_awburst(2'd1),
+        .s_axi_awlock (1'b0),
+        .s_axi_awcache(4'd0),
+        .s_axi_awprot (3'd0),
+        .s_axi_awqos  (4'd0),
+        .s_axi_wvalid (1'b0),
+        .s_axi_wready (),
+        .s_axi_wdata  (64'd0),
+        .s_axi_wstrb  (8'd0),
+        .s_axi_wlast  (1'b1),
+        .s_axi_bvalid (),
+        .s_axi_bready (1'b1),
+        .s_axi_bid    (),
+        .s_axi_bresp  (),
+        .s_axi_arvalid(rom_arvalid),
+        .s_axi_arready(rom_arready),
+        .s_axi_arid   (rom_arid),
+        .s_axi_araddr (rom_araddr),
+        .s_axi_arlen  (rom_arlen),
+        .s_axi_arsize (rom_arsize),
+        .s_axi_arburst(rom_arburst),
+        .s_axi_arlock (1'b0),
+        .s_axi_arcache(4'd0),
+        .s_axi_arprot (rom_arprot),
+        .s_axi_arqos  (4'd0),
+        .s_axi_rvalid (rom_rvalid),
+        .s_axi_rready (rom_rready),
+        .s_axi_rid    (rom_rid),
+        .s_axi_rdata  (rom_rdata),
+        .s_axi_rresp  (rom_rresp),
+        .s_axi_rlast  (rom_rlast)
+    );
+
+    // Map 0x0001_0000..0x0001_3FFF -> 0x0000_1000..0x0000_4FFF for DitDahA1BootRom.
+    assign rom_arvalid = sel_a1 && a1m_arvalid && soc_ar_is_rom && !rom_r_inflight;
+    assign rom_arid    = {2'd0, a1m_arid};
+    assign rom_araddr  = {16'h0000, 2'b00, a1m_araddr[13:0]} + 32'h0000_1000;
+    assign rom_arlen   = a1m_arlen;
+    assign rom_arsize  = a1m_arsize;
+    assign rom_arburst = a1m_arburst;
+    assign rom_arprot  = a1m_arprot;
+    assign rom_rready  = sel_a1 && rom_r_inflight && a1m_rready;
+
     logic [31:0] uram_awaddr, uram_araddr;
     logic [3:0]  uram_awid, uram_bid, uram_arid, uram_rid;
     logic [7:0]  uram_awlen, uram_arlen;
@@ -197,57 +273,57 @@ module vu13p_syntheke_top #(
     logic        uram_bvalid, uram_bready, uram_arvalid, uram_arready, uram_rlast, uram_rvalid, uram_rready;
 
     assign uram_awaddr  = (sel_a1 ? a1m_awaddr[31:0] : jmem_awaddr) - 32'h8000_0000;
-    assign uram_awid    = sel_a1 ? a1m_awid    : jmem_awid;
-    assign uram_awlen   = sel_a1 ? a1m_awlen   : jmem_awlen;
-    assign uram_awsize  = sel_a1 ? a1m_awsize  : jmem_awsize;
-    assign uram_awburst = sel_a1 ? a1m_awburst : jmem_awburst;
-    assign uram_awlock  = sel_a1 ? a1m_awlock  : jmem_awlock;
-    assign uram_awcache = sel_a1 ? a1m_awcache : jmem_awcache;
-    assign uram_awprot  = sel_a1 ? a1m_awprot  : jmem_awprot;
-    assign uram_awqos   = sel_a1 ? a1m_awqos   : jmem_awqos;
-    assign uram_awvalid = sel_a1 ? a1m_awvalid : jmem_awvalid;
+    assign uram_awid    = sel_a1 ? {2'd0, a1m_awid}  : jmem_awid;
+    assign uram_awlen   = sel_a1 ? a1m_awlen         : jmem_awlen;
+    assign uram_awsize  = sel_a1 ? a1m_awsize        : jmem_awsize;
+    assign uram_awburst = sel_a1 ? a1m_awburst       : jmem_awburst;
+    assign uram_awlock  = sel_a1 ? a1m_awlock        : jmem_awlock;
+    assign uram_awcache = sel_a1 ? a1m_awcache       : jmem_awcache;
+    assign uram_awprot  = sel_a1 ? a1m_awprot        : jmem_awprot;
+    assign uram_awqos   = sel_a1 ? a1m_awqos         : jmem_awqos;
+    assign uram_awvalid = sel_a1 ? a1m_awvalid       : jmem_awvalid;
     assign a1m_awready  = sel_a1 && uram_awready;
     assign jmem_awready = !sel_a1 && uram_awready;
 
-    assign uram_wdata   = sel_a1 ? a1m_wdata   : jmem_wdata;
-    assign uram_wstrb   = sel_a1 ? a1m_wstrb   : jmem_wstrb;
-    assign uram_wlast   = sel_a1 ? a1m_wlast   : jmem_wlast;
-    assign uram_wvalid  = sel_a1 ? a1m_wvalid  : jmem_wvalid;
+    assign uram_wdata   = sel_a1 ? a1m_wdata         : jmem_wdata;
+    assign uram_wstrb   = sel_a1 ? a1m_wstrb         : jmem_wstrb;
+    assign uram_wlast   = sel_a1 ? a1m_wlast         : jmem_wlast;
+    assign uram_wvalid  = sel_a1 ? a1m_wvalid        : jmem_wvalid;
     assign a1m_wready   = sel_a1 && uram_wready;
     assign jmem_wready  = !sel_a1 && uram_wready;
 
-    assign a1m_bid      = uram_bid;
+    assign a1m_bid      = uram_bid[ID_WIDTH-1:0];
     assign a1m_bresp    = uram_bresp;
     assign a1m_bvalid   = sel_a1 && uram_bvalid;
     assign jmem_bid     = uram_bid;
     assign jmem_bresp   = uram_bresp;
     assign jmem_bvalid  = !sel_a1 && uram_bvalid;
-    assign uram_bready  = sel_a1 ? a1m_bready  : jmem_bready;
+    assign uram_bready  = sel_a1 ? a1m_bready        : jmem_bready;
 
     assign uram_araddr  = (sel_a1 ? a1m_araddr[31:0] : jmem_araddr) - 32'h8000_0000;
-    assign uram_arid    = sel_a1 ? a1m_arid    : jmem_arid;
-    assign uram_arlen   = sel_a1 ? a1m_arlen   : jmem_arlen;
-    assign uram_arsize  = sel_a1 ? a1m_arsize  : jmem_arsize;
-    assign uram_arburst = sel_a1 ? a1m_arburst : jmem_arburst;
-    assign uram_arlock  = sel_a1 ? a1m_arlock  : jmem_arlock;
-    assign uram_arcache = sel_a1 ? a1m_arcache : jmem_arcache;
-    assign uram_arprot  = sel_a1 ? a1m_arprot  : jmem_arprot;
-    assign uram_arqos   = sel_a1 ? a1m_arqos   : jmem_arqos;
-    assign uram_arvalid = sel_a1 ? a1m_arvalid : jmem_arvalid;
-    assign a1m_arready  = sel_a1 && uram_arready;
+    assign uram_arid    = sel_a1 ? {2'd0, a1m_arid}  : jmem_arid;
+    assign uram_arlen   = sel_a1 ? a1m_arlen         : jmem_arlen;
+    assign uram_arsize  = sel_a1 ? a1m_arsize        : jmem_arsize;
+    assign uram_arburst = sel_a1 ? a1m_arburst       : jmem_arburst;
+    assign uram_arlock  = sel_a1 ? a1m_arlock        : jmem_arlock;
+    assign uram_arcache = sel_a1 ? a1m_arcache       : jmem_arcache;
+    assign uram_arprot  = sel_a1 ? a1m_arprot        : jmem_arprot;
+    assign uram_arqos   = sel_a1 ? a1m_arqos         : jmem_arqos;
+    assign uram_arvalid = sel_a1 ? (a1m_arvalid && !soc_ar_is_rom && !rom_r_inflight) : jmem_arvalid;
+    assign a1m_arready  = sel_a1 && !rom_r_inflight && (soc_ar_is_rom ? rom_arready : uram_arready);
     assign jmem_arready = !sel_a1 && uram_arready;
 
-    assign a1m_rdata    = uram_rdata;
-    assign a1m_rid      = uram_rid;
-    assign a1m_rresp    = uram_rresp;
-    assign a1m_rlast    = uram_rlast;
-    assign a1m_rvalid   = sel_a1 && uram_rvalid;
+    assign a1m_rdata    = rom_r_inflight ? rom_rdata : uram_rdata;
+    assign a1m_rid      = rom_r_inflight ? rom_rid[ID_WIDTH-1:0] : uram_rid[ID_WIDTH-1:0];
+    assign a1m_rresp    = rom_r_inflight ? rom_rresp : uram_rresp;
+    assign a1m_rlast    = rom_r_inflight ? rom_rlast : uram_rlast;
+    assign a1m_rvalid   = sel_a1 && (rom_r_inflight ? rom_rvalid : uram_rvalid);
     assign jmem_rdata   = uram_rdata;
     assign jmem_rid     = uram_rid;
     assign jmem_rresp   = uram_rresp;
     assign jmem_rlast   = uram_rlast;
     assign jmem_rvalid  = !sel_a1 && uram_rvalid;
-    assign uram_rready  = sel_a1 ? a1m_rready  : jmem_rready;
+    assign uram_rready  = sel_a1 ? (!rom_r_inflight && a1m_rready) : jmem_rready;
 
     DitDahA1AxiUram #(
         .ADDR_WIDTH    (32),
@@ -264,5 +340,10 @@ module vu13p_syntheke_top #(
     );
 
     logic unused_pins;
-    assign unused_pins = ^{sys_rst_n, uart_cts_n, mmcm_locked, a1m_awregion, a1m_arregion};
+    assign unused_pins = ^{
+        sys_rst_n, uart_cts_n, mmcm_locked,
+        a1m_awregion, a1m_arregion,
+        a1m_awaddr[ADDR_WIDTH-1:32], a1m_araddr[ADDR_WIDTH-1:32],
+        rom_rid[3:ID_WIDTH]
+    };
 endmodule
