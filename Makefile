@@ -17,7 +17,7 @@ SW_BUILD     := $(BUILD_DIR)/sw
 SIM_SCRIPT   := targets/sim_verilator/run_sim.py
 USP_MEM_REPL := tech/fpga_xilinx_usp/mem_replace/replace_memories_usp.py
 
-.PHONY: all elaborate elaborate-all elaborate-mpw elaborate-chi-ext fpga-rtl sw-smoke sim-e1 sim-e2 sim-a1 sim-hetero sim-all formal bootrom reuse-lint clean
+.PHONY: all elaborate elaborate-all elaborate-mpw elaborate-chi-ext fpga-rtl sw-smoke sim-e1 sim-e2 sim-a1 sim-hetero sim-all formal verify-bus-tla bootrom reuse-lint clean
 
 all: sim-all formal
 
@@ -82,6 +82,13 @@ sim-all: sim-e1 sim-e2 sim-a1 sim-hetero
 formal:
 	$(ELABORATE) --design formal_ips --output $(BUILD_DIR)/formal_ips --formal-layers
 	$(PYTHON) formal/run_formal.py --rtl-dir $(BUILD_DIR)/formal_ips/rtl --work-dir $(BUILD_DIR)/formal
+
+verify-bus-tla:
+	@if [ ! -f "$(BUILD_DIR)/formal_ips/rtl/formal/DitDahA1SocAxiRouter_Formal_Safety.sv" ]; then \
+		$(ELABORATE) --design formal_ips --output $(BUILD_DIR)/formal_ips --formal-layers; \
+	fi
+	$(PYTHON) formal/tla/run_tla.py --work-dir $(BUILD_DIR)/tla
+	$(PYTHON) -m unittest test/test_bus_stress.py -v
 
 bootrom:
 	$(PYTHON) sw/bootrom/gen_bootrom.py --harts 4 --vlen 256 --sv48 --ram-mb 40 --clk-hz 40000000 --output-dir $(BUILD_DIR)/bootrom_4h
