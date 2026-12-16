@@ -1,0 +1,87 @@
+# SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
+# SPDX-License-Identifier: MIT
+
+[design]
+name = "mpw_a1_e1_e2"
+top_module = "DitDahSocHeteroA1E1E2"
+description = "MPW ASIC tri-CPU SoC integrating DitDah-A1, DitDah-E1, and DitDah-E2 with JTAG daisy-chain, DFT, cold/warm reset, and per-core ICG clock gating"
+
+[clock]
+sys_hz = 40000000
+timebase_hz = 1000000
+uart_baud = 115200
+
+[a1]
+enabled = true
+harts = 1
+profile = "mpw1h"
+addr_bits = 34
+data_bits = 64
+id_bits = 2
+reset_vector = "0x80000000"
+bootrom_base = "0x00010000"
+bootrom_size = "0x00010000"
+ram_base = "0x80000000"
+ram_size = "0x00100000"
+clint_base = "0x02000000"
+clint_size = "0x00010000"
+plic_base = "0x0c000000"
+plic_size = "0x04000000"
+uart0_base = "0x10000000"
+uart0_size = "0x00001000"
+stress_gen_base = "0x10010000"
+stress_gen_size = "0x00001000"
+uart_bridge_base = "0x10020000"
+uart_bridge_size = "0x00001000"
+debug_base = "0x00000000"
+enable_jtag = true
+jtag_idcode = "0xa1000001"
+enable_dft = true
+enable_power_control = true
+enable_always_on_clock = true
+enable_boot_straps = true
+enable_smrnmi = true
+enable_stress_gen = true
+enable_uart_bridge = true
+enable_coherent_dma = true
+chi_interconnect = false
+
+[e1]
+enabled = true
+isa = "rv32ec_zicsr_zifencei_zba_zmmul"
+enable_c = true
+enable_zifencei = true
+enable_zmmul = true
+enable_zba = true
+enable_jtag = true
+jtag_idcode = "0xe1000001"
+enable_dft = true
+enable_warm_reset = true
+enable_boot_straps = true
+enable_nmi = true
+enable_aon_clock = true
+sram_base = "0x00000000"
+sram_size = "0x00020000"
+clint_base = "0x02000000"
+clint_size = "0x00010000"
+uart1_base = "0x10000000"
+uart1_size = "0x00001000"
+
+[e2]
+enabled = true
+isa = "rv32imac_zba_zbb_zbs"
+enable_trace = false
+enable_jtag = true
+jtag_idcode = "0xe2000001"
+enable_dft = true
+enable_warm_reset = true
+enable_boot_straps = true
+enable_nmi = true
+enable_always_on_clock = true
+enable_core_status = true
+sram_base = "0x00000000"
+sram_size = "0x00020000"
+clint_base = "0x02000000"
+clint_size = "0x00010000"
+uart2_base = "0x10000000"
+uart2_size = "0x00001000"

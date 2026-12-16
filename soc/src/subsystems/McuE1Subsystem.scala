@@ -8,6 +8,114 @@ import com.vowstar.ditdah.protocol.*
 import com.vowstar.ditdah.soc.ip.*
 import me.jiuyang.syntheke.*
 import me.jiuyang.syntheke.zaozi.zaozi
+import me.jiuyang.zaozi.*
+import me.jiuyang.zaozi.default.{generator as hwGenerator, *, given}
+import me.jiuyang.zaozi.reftpe.*
+import me.jiuyang.zaozi.valuetpe.*
+import upickle.default.ReadWriter
+
+case class DitDahE1MpwCoreParameter(
+  resetVector: Long = 0L,
+  nmiVector: Long = 0x40L,
+  mimpid: Long = 0x00010000L,
+  jtagIdcode: Long = 0xe1000001L,
+  enableC: Boolean = true,
+  enableZifencei: Boolean = true,
+  enableZmmul: Boolean = true,
+  enableZba: Boolean = true,
+  enableFormalLayers: Boolean = false
+) extends Parameter derives ReadWriter:
+  lazy val cpu: DitDahE1Parameter = DitDahE1Parameter(
+    resetVector = resetVector.toInt,
+    enableTrace = false,
+    enableFormalLayers = enableFormalLayers,
+    enableJtag = !enableFormalLayers,
+    jtagIdcode = jtagIdcode,
+    enableC = enableC,
+    enableZifencei = enableZifencei,
+    enableZmmul = enableZmmul,
+    multiplyBitsPerCycle = 1,
+    prefetchWindowBits = 0,
+    enableZba = enableZba,
+    enableDft = true,
+    enableWarmReset = true,
+    enableBootStraps = true,
+    enableNmi = true,
+    enableAonClock = true
+  )
+
+class DitDahE1MpwCoreLayers(p: DitDahE1MpwCoreParameter) extends LayerInterface(p):
+  def layers = Seq(Layer("DV")) ++ (if p.cpu.enableFormalLayers then Seq(DitDahSocLayerSchema.formalLayer) else Seq.empty)
+
+class DitDahE1MpwCoreProbe(p: DitDahE1MpwCoreParameter)
+    extends DVBundle[DitDahE1MpwCoreParameter, DitDahE1MpwCoreLayers](p)
+
+class DitDahE1MpwCoreIO(p: DitDahE1MpwCoreParameter) extends HWBundle(p):
+  val clock     = Flipped(new ClockBundle)
+  val aonClock  = Flipped(new ClockBundle)
+  val reset     = Flipped(new ResetBundle)
+  val warmReset = Flipped(new ResetBundle)
+  val axi       = Aligned(new Axi4LiteBundle(32, 32))
+  val msip      = Flipped(new IrqLinesBundle(1))
+  val mtip      = Flipped(new IrqLinesBundle(1))
+  val meip      = Flipped(new IrqLinesBundle(1))
+  val jtag      = Flipped(new JtagBundle)
+  val dft       = Flipped(new SocDftBundle)
+  val bringup   = Flipped(new SocBringupBundle)
+  val status    = Aligned(new SocE1MpwStatusBundle)
+
+@hwGenerator
+object DitDahE1MpwCore
+    extends Generator[
+      DitDahE1MpwCoreParameter,
+      DitDahE1MpwCoreLayers,
+      DitDahE1MpwCoreIO,
+      DitDahE1MpwCoreProbe
+    ]:
+  override def moduleName(p: DitDahE1MpwCoreParameter): String = "DitDahE1MpwCore"
+
+  def architecture(p: DitDahE1MpwCoreParameter) =
+    val io = summon[Interface[DitDahE1MpwCoreIO]]
+    val cpu = DitDahE1Module.instantiate(p.cpu)
+
+    cpu.io.clock :<= io.clock
+    cpu.io.aonClock.get :<= io.aonClock
+    cpu.io.reset :<= io.reset
+    cpu.io.warmReset.get :<= io.warmReset
+    io.axi :<>= cpu.io.axi
+    cpu.io.msip :<= io.msip
+    cpu.io.mtip :<= io.mtip
+    cpu.io.meip :<= io.meip
+
+    val jDst = cpu.io.jtag.get
+    jDst.tck := io.jtag.tck
+    jDst.trstN := io.jtag.trstN
+    jDst.tms := io.jtag.tms
+    jDst.tdi := io.jtag.tdi
+    io.jtag.tdo := jDst.tdo
+    io.jtag.tdoEnable := jDst.tdoEnable
+
+    val dDst = cpu.io.dft.get
+    dDst.testMode := io.dft.testMode
+    dDst.scanEnable := io.dft.scanEnable
+
+    val bDst = cpu.io.boot.get
+    bDst.resetVector := BigInt(p.resetVector).U(32)
+    bDst.resethaltreq := io.bringup.resethaltreq
+    bDst.mimpid := BigInt(p.mimpid).U(32)
+    bDst.jtagIdcode.foreach(_ := BigInt(p.jtagIdcode).U(32))
+
+    val nDst = cpu.io.nmi.get
+    nDst.nmi := io.bringup.nmi
+    nDst.nmiVector := BigInt(p.nmiVector).U(32)
+
+    io.status.trap := cpu.io.status.trap
+    io.status.busy := cpu.io.status.busy
+    io.status.sleep := cpu.io.status.sleep
+    io.status.irqPending := cpu.io.status.irqPending
+    io.status.halted := cpu.io.status.halted.get
+    io.status.err := cpu.io.status.lockup.get
+    io.status.debugWake := cpu.io.status.debugWake.get
 
 final case class McuE1Config(
   moduleName: String = "DitDahMcuE1",
@@ -20,7 +128,13 @@ final case class McuE1Config(
   enableZmmul: Boolean = true,
   enableZba: Boolean = true,
   enableJtag: Boolean = true,
+  jtagIdcode: Long = 0x10e10001L,
   jtagTckHz: Long = 5000000L,
+  enableDft: Boolean = false,
+  enableWarmReset: Boolean = false,
+  enableBootStraps: Boolean = false,
+  enableNmi: Boolean = false,
+  enableAonClock: Boolean = false,
   useVerilogMem: Boolean = false,
   enableFormalLayers: Boolean = false
 ):
@@ -33,13 +147,18 @@ final case class McuE1Config(
     enableTrace = false,
     enableFormalLayers = enableFormalLayers,
     enableJtag = effectiveJtag,
-    jtagIdcode = 0x10e10001L,
+    jtagIdcode = jtagIdcode,
     enableC = enableC,
     enableZifencei = enableZifencei,
     enableZmmul = enableZmmul,
     multiplyBitsPerCycle = 1,
     prefetchWindowBits = 0,
-    enableZba = enableZba
+    enableZba = enableZba,
+    enableDft = enableDft,
+    enableWarmReset = enableWarmReset,
+    enableBootStraps = enableBootStraps,
+    enableNmi = enableNmi,
+    enableAonClock = enableAonClock
   )
 
 final case class McuE1Ports(
@@ -65,8 +184,9 @@ object McuE1Subsystem:
   private val xbarDef     = zaozi(DitDahAxiLiteXbar32)
   private val sramDef     = zaozi(DitDahAxiLiteSram32)
   private val clintDef    = zaozi(DitDahClintTimer32)
-  private val timeSinkDef = zaozi(DitDahTimeValueSink)
-  private val bridgeDef   = zaozi(DitDahAxiLiteToAxi4Bridge)
+  private val timeSinkDef  = zaozi(DitDahTimeValueSink)
+  private val rstSinkDef   = zaozi(DitDahResetSink)
+  private val bridgeDef    = zaozi(DitDahAxiLiteToAxi4Bridge)
   private val uartDef     = zaozi(DitDahA1Uart16550)
 
   private def buildCore(cfg: McuE1Config, standalone: Boolean): (Wrapper[McuE1Ports], () => Option[DomainInput[ClockDomain.type]], () => Option[DomainInput[ResetDomain.type]], () => Option[DomainInput[ClockDomain.type]]) =
@@ -159,7 +279,7 @@ object McuE1Subsystem:
         val mtip = inward(InterruptProtocol).fixed(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))
         val meip = inward(InterruptProtocol).fixed(Endpoint(1, InterruptProtocol.SinkFacts(sysClk, sysRst, Set(IrqTrigger.LevelHigh))))
         val status = outward(E1StatusProtocol).derive(clock) { c =>
-          c.facts.toRight("DitDahE1 status requires clock").map(cf => Endpoint((), E1StatusProtocol.Facts(cf)))
+          c.facts.toRight("DitDahE1 status requires clock").map(cf => Endpoint(E1StatusProtocol.Shape(cpuParam.hasExtendedStatus), E1StatusProtocol.Facts(cf)))
         }
         val jtag = if cpuParam.enableJtag then
           jtagClkOpt.map { jClk =>
@@ -171,8 +291,11 @@ object McuE1Subsystem:
             )
           }
         else None
+        val systemReset = Option.when(cpuParam.enableJtag)(
+          outward(ResetProtocol).fixed(Endpoint(rstShape, sysRst))
+        )
         parameters { _ => Right(cpuParam) }
-        (clock = clock, reset = reset, axi = axi, msip = msip, mtip = mtip, meip = meip, status = status, jtag = jtag)
+        (clock = clock, reset = reset, axi = axi, msip = msip, mtip = mtip, meip = meip, status = status, jtag = jtag, systemReset = systemReset)
       }
 
       val xbar = generator(xbarDef)(using name = "e1_xbar") {
@@ -348,12 +471,21 @@ object McuE1Subsystem:
       cpu.meip       <-- uart.irq
       timeSink.in    <-- clint.timeValue
 
+      cpu.systemReset.foreach { sr =>
+        val rstSink = generator(rstSinkDef)(using name = "e1_sys_rst_sink") {
+          val in = inward(ResetProtocol).fixed(Endpoint(rstShape, sysRst))
+          parameters { _ => Right(DitDahResetSinkParameter()) }
+          (in = in)
+        }
+        rstSink.in <-- sr
+      }
+
       val clockB = clkDist.in.boundary(Endpoint((), sysClk))(using name = "clock")
       val resetB = rstDist.in.boundary(Endpoint(rstShape, sysRst))(using name = "reset")
       val uartB = uart.serial.boundary(
         Endpoint(UartProtocol.Shape(8, UartParity.None, 1, flowControl = false), UartProtocol.PeerFacts(cfg.baudRate))
       )(using name = "uart1")
-      val statusB = cpu.status.boundary(Endpoint((), E1StatusProtocol.Facts(sysClk)))(using name = "status")
+      val statusB = cpu.status.boundary(Endpoint(E1StatusProtocol.Shape(cpuParam.hasExtendedStatus), E1StatusProtocol.Facts(sysClk)))(using name = "status")
       val jtagB = (cpu.jtag, jtagClkOpt) match
         case (Some(j), Some(jClk)) =>
           Vector(j.boundary(Endpoint(JtagProtocol.Shape(irLength = 5), JtagProtocol.ControllerFacts(jClk)))(using name = "jtag"))

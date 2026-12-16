@@ -14,13 +14,19 @@ import me.jiuyang.zaozi.reftpe.*
 import me.jiuyang.zaozi.valuetpe.*
 import upickle.default.ReadWriter
 
-class McuE2StatusBundle extends Bundle:
-  val trap:  BundleField[Bool] = Aligned(Bool())
-  val busy:  BundleField[Bool] = Aligned(Bool())
-  val sleep: BundleField[Bool] = Aligned(Bool())
+class McuE2StatusBundle(extended: Boolean = false) extends Bundle:
+  val trap:      BundleField[Bool]         = Aligned(Bool())
+  val busy:      BundleField[Bool]         = Aligned(Bool())
+  val sleep:     BundleField[Bool]         = Aligned(Bool())
+  val halted:    Option[BundleField[Bool]] = Option.when(extended)(Aligned(Bool()))
+  val err:       Option[BundleField[Bool]] = Option.when(extended)(Aligned(Bool()))
+  val debugWake: Option[BundleField[Bool]] = Option.when(extended)(Aligned(Bool()))
 
 case class DitDahE2AxiLiteCoreParameter(
   resetVector: Long = 0L,
+  nmiVector: Long = 0x40L,
+  hartId: Long = 0L,
+  mimpid: Long = 0x00010000L,
   enableM: Boolean = true,
   enableC: Boolean = true,
   enableZba: Boolean = true,
@@ -28,17 +34,37 @@ case class DitDahE2AxiLiteCoreParameter(
   enableZbs: Boolean = true,
   axiConcurrent: Boolean = true,
   branchPrediction: Boolean = true,
+  enableTrace: Boolean = false,
+  enableDebug: Boolean = false,
+  enableJtag: Boolean = false,
+  jtagIdcode: Option[Long] = None,
+  enableDft: Boolean = false,
+  enableWarmReset: Boolean = false,
+  enableBootStraps: Boolean = false,
+  enableNmi: Boolean = false,
+  enableAlwaysOnClock: Boolean = false,
+  enableCoreStatus: Boolean = false,
   enableFormalLayers: Boolean = false
 ) extends Parameter derives ReadWriter:
   def core: DitDahE2Parameters = DitDahE2Parameters(
     resetVector = resetVector,
     enableM = enableM,
     enableC = enableC,
+    enableDebug = enableDebug,
     enableZba = enableZba,
     enableZbb = enableZbb,
     enableZbs = enableZbs,
+    enableJtag = enableJtag,
+    jtagIdcode = jtagIdcode,
     axiConcurrent = axiConcurrent,
     branchPrediction = branchPrediction,
+    enableTrace = enableTrace,
+    enableDft = enableDft,
+    enableWarmReset = enableWarmReset,
+    enableBootStraps = enableBootStraps,
+    enableNmi = enableNmi,
+    enableAlwaysOnClock = enableAlwaysOnClock,
+    enableCoreStatus = enableCoreStatus,
     enableFormalLayers = enableFormalLayers
   )
 
@@ -49,14 +75,19 @@ class DitDahE2AxiLiteCoreProbe(p: DitDahE2AxiLiteCoreParameter)
     extends DVBundle[DitDahE2AxiLiteCoreParameter, DitDahE2AxiLiteCoreLayers](p)
 
 class DitDahE2AxiLiteCoreIO(p: DitDahE2AxiLiteCoreParameter) extends HWBundle(p):
-  val clock  = Flipped(new ClockBundle)
-  val reset  = Flipped(new ResetBundle)
-  val axi    = Aligned(new Axi4LiteBundle(32, 32))
+  val clock     = Flipped(new ClockBundle)
+  val aonClock  = Option.when(p.enableAlwaysOnClock)(Flipped(new ClockBundle))
+  val reset     = Flipped(new ResetBundle)
+  val warmReset = Option.when(p.enableWarmReset)(Flipped(new ResetBundle))
+  val axi       = Aligned(new Axi4LiteBundle(32, 32))
   val msip      = Flipped(new IrqLinesBundle(1))
   val mtip      = Flipped(new IrqLinesBundle(1))
   val meip      = Flipped(new IrqLinesBundle(1))
   val timeValue = Flipped(new TimeValueBundle)
-  val status    = Aligned(new McuE2StatusBundle)
+  val jtag      = Option.when(p.enableJtag)(Flipped(new JtagBundle))
+  val dft       = Option.when(p.enableDft)(Flipped(new SocDftBundle))
+  val bringup   = Option.when(p.enableBootStraps || p.enableNmi)(Flipped(new SocBringupBundle))
+  val status    = Aligned(new McuE2StatusBundle(p.enableCoreStatus))
 
 @hwGenerator
 object DitDahE2AxiLiteCore
@@ -66,7 +97,9 @@ object DitDahE2AxiLiteCore
       DitDahE2AxiLiteCoreIO,
       DitDahE2AxiLiteCoreProbe
     ]:
-  override def moduleName(p: DitDahE2AxiLiteCoreParameter): String = "DitDahE2AxiLiteCore"
+  override def moduleName(p: DitDahE2AxiLiteCoreParameter): String =
+    if p.enableCoreStatus || p.enableJtag || p.enableDft then "DitDahE2AxiLiteMpwCore"
+    else "DitDahE2AxiLiteCore"
 
   def architecture(p: DitDahE2AxiLiteCoreParameter) =
     val io = summon[Interface[DitDahE2AxiLiteCoreIO]]
@@ -74,21 +107,51 @@ object DitDahE2AxiLiteCore
     val adapter = DitDahE2AxiLite.instantiate(p.core)
 
     cpu.io.clock :<= io.clock
+    for aonIn <- io.aonClock; aonDst <- cpu.io.aonClock do aonDst :<= aonIn
     cpu.io.reset :<= io.reset
+    for wrIn <- io.warmReset; wrDst <- cpu.io.warmReset do wrDst :<= wrIn
+    for dftIn <- io.dft; dftDst <- cpu.io.dft do
+      dftDst.testMode := dftIn.testMode
+      dftDst.scanEnable := dftIn.scanEnable
+    for jIn <- io.jtag; jDst <- cpu.io.jtag do
+      jDst.tck := jIn.tck
+      jDst.trstN := jIn.trstN
+      jDst.tms := jIn.tms
+      jDst.tdi := jIn.tdi
+      jIn.tdo := jDst.tdo
+      jIn.tdoEnable := jDst.tdoEnable
+    io.bringup.foreach { b =>
+      cpu.io.resetVector.foreach(_ := BigInt(p.resetVector).U(32))
+      cpu.io.resethaltreq.foreach(_ := b.resethaltreq)
+      cpu.io.hartId.foreach(_ := BigInt(p.hartId).U(32))
+      cpu.io.mimpid.foreach(_ := BigInt(p.mimpid).U(32))
+      cpu.io.jtagIdcode.foreach(_ := BigInt(p.jtagIdcode.getOrElse(0xe2000001L)).U(32))
+      cpu.io.nmi.foreach(_ := b.nmi)
+      cpu.io.nmiVector.foreach(_ := BigInt(p.nmiVector).U(32))
+    }
     cpu.io.msip  :<= io.msip
     cpu.io.mtip  :<= io.mtip
     cpu.io.meip  :<= io.meip
     cpu.io.timeValue := io.timeValue.value
 
     adapter.io.clock :<= io.clock
-    adapter.io.reset :<= io.reset
+    val warmRstBool: Referable[Bool] = io.warmReset.map(_.reset.asBool).getOrElse(false.B)
+    val sysRstBool: Referable[Bool] = cpu.io.systemReset.map(_.reset.asBool).getOrElse(false.B)
+    adapter.io.reset.reset := (io.reset.reset.asBool | warmRstBool | sysRstBool).asReset
     adapter.io.instruction :<>= cpu.io.instruction
     adapter.io.data :<>= cpu.io.data
     io.axi :<>= adapter.io.axi
 
-    io.status.trap  := cpu.io.retire.trap
+    val axiBusy = adapter.io.axi.ar.valid | adapter.io.axi.aw.valid | adapter.io.axi.w.valid |
+      adapter.io.axi.r.ready | adapter.io.axi.b.ready |
+      cpu.io.instruction.request.valid | cpu.io.data.request.valid
+
+    io.status.trap  := cpu.io.retire.map(_.trap).getOrElse(cpu.io.status.lockup.getOrElse(false.B))
     io.status.busy  := !cpu.io.status.sleeping
-    io.status.sleep := cpu.io.status.sleeping
+    io.status.sleep := cpu.io.status.sleeping & !axiBusy
+    io.status.halted.foreach(_ := cpu.io.status.halted.get)
+    io.status.err.foreach(_ := cpu.io.status.lockup.get)
+    io.status.debugWake.foreach(_ := cpu.io.status.debugWake.get | axiBusy)
 
 final case class McuE2Config(
   moduleName: String = "DitDahMcuE2",
@@ -96,12 +159,23 @@ final case class McuE2Config(
   timebaseHz: Long = 1000000L,
   baudRate: Int = 115200,
   sramBytes: Int = 131072,
+  enableDebug: Boolean = false,
+  enableJtag: Boolean = false,
+  jtagIdcode: Option[Long] = None,
+  jtagTckHz: Long = 5000000L,
+  enableDft: Boolean = false,
+  enableWarmReset: Boolean = false,
+  enableBootStraps: Boolean = false,
+  enableNmi: Boolean = false,
+  enableAlwaysOnClock: Boolean = false,
+  enableCoreStatus: Boolean = false,
   useVerilogMem: Boolean = false,
   enableFormalLayers: Boolean = false
 ):
   val sramRegion: AddressRange = AddressRange("sram", BigInt("00000000", 16), BigInt(sramBytes))
   val clintRegion: AddressRange = AddressRange("clint", BigInt("02000000", 16), BigInt("00010000", 16))
   val uartRegion: AddressRange = AddressRange("uart2", BigInt("10000000", 16), BigInt("00001000", 16))
+  def effectiveJtag: Boolean = enableJtag && !enableFormalLayers
   def coreParameter: DitDahE2AxiLiteCoreParameter = DitDahE2AxiLiteCoreParameter(
     resetVector = 0L,
     enableM = true,
@@ -111,6 +185,16 @@ final case class McuE2Config(
     enableZbs = true,
     axiConcurrent = true,
     branchPrediction = true,
+    enableTrace = false,
+    enableDebug = enableDebug && !enableFormalLayers,
+    enableJtag = effectiveJtag,
+    jtagIdcode = if effectiveJtag then jtagIdcode else None,
+    enableDft = enableDft,
+    enableWarmReset = enableWarmReset,
+    enableBootStraps = enableBootStraps,
+    enableNmi = enableNmi,
+    enableAlwaysOnClock = enableAlwaysOnClock,
+    enableCoreStatus = enableCoreStatus,
     enableFormalLayers = enableFormalLayers
   )
 

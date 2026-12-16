@@ -350,6 +350,119 @@ object DitDahA1SocAxiRouter
       DitDahSocFormal.coverActive(io.cpu.r.valid & io.cpu.r.ready & !io.cpu.r.bits.last & (rTarget === errIdx.U(3)), "a1_router_cover_rd_unmapped_burst")
 
 // ---------------------------------------------------------------------------
+// 1b. DitDahA1MpwCore: MPW tapeout wrapper around DitDahA1Module
+// ---------------------------------------------------------------------------
+
+case class DitDahA1MpwCoreParameter(
+  clockHz: Long = 40000000L,
+  baudRate: Int = 115200,
+  ramBytes: Long = 0x00100000L,
+  ramVector: Long = 0x80000000L,
+  bootRomVector: Long = 0x00010000L,
+  ramNmiVector: Long = 0x80000040L,
+  bootRomNmiVector: Long = 0x00010040L,
+  clusterId: Int = 0,
+  hartIdBase: Int = 0,
+  mimpid: Long = 0x00010000L,
+  jtagIdcode: Long = 0xa1000001L,
+  enableStressGen: Boolean = true,
+  enableUartBridge: Boolean = true,
+  enableFormalLayers: Boolean = false
+) extends Parameter derives ReadWriter:
+  lazy val cpu: DitDahA1Parameter = AppA1Subsystem.mpw1hConfig(
+    clockHz = clockHz,
+    baudRate = baudRate,
+    ramBytes = BigInt(ramBytes),
+    jtagIdcode = jtagIdcode,
+    enableStressGen = enableStressGen,
+    enableUartBridge = enableUartBridge,
+    enableFormalLayers = enableFormalLayers
+  ).cpu
+
+class DitDahA1MpwCoreLayers(p: DitDahA1MpwCoreParameter) extends LayerInterface(p):
+  def layers = Seq(Layer("DV")) ++ (if p.cpu.enableFormalLayers then Seq(DitDahSocLayerSchema.formalLayer) else Seq.empty)
+
+class DitDahA1MpwCoreProbe(p: DitDahA1MpwCoreParameter)
+    extends DVBundle[DitDahA1MpwCoreParameter, DitDahA1MpwCoreLayers](p)
+
+class DitDahA1MpwCoreIO(p: DitDahA1MpwCoreParameter) extends HWBundle(p):
+  val clock     = Flipped(new ClockBundle)
+  val aonClock  = Flipped(new ClockBundle)
+  val reset     = Flipped(new ResetBundle)
+  val warmReset = Flipped(new ResetBundle)
+  val timeTick  = Flipped(new PulseBundle)
+  val meip      = Flipped(new IrqLinesBundle(p.cpu.hartCount))
+  val seip      = Option.when(p.cpu.enableSupervisorExternalInterrupt)(Flipped(new IrqLinesBundle(p.cpu.hartCount)))
+  val axi       = Aligned(new AxiBundle(p.cpu.axiParameter))
+  val dmaAxi    = Option.when(p.cpu.enableCoherentDmaPort)(Flipped(new AxiBundle(p.cpu.axiParameter)))
+  val jtag      = Flipped(new JtagBundle)
+  val dft       = Flipped(new SocDftBundle)
+  val bringup   = Flipped(new SocBringupBundle)
+  val power     = Aligned(new SocPowerQChannelBundle)
+  val status    = Aligned(new SocA1StatusBundle)
+
+@hwGenerator
+object DitDahA1MpwCore
+    extends Generator[
+      DitDahA1MpwCoreParameter,
+      DitDahA1MpwCoreLayers,
+      DitDahA1MpwCoreIO,
+      DitDahA1MpwCoreProbe
+    ]:
+  override def moduleName(p: DitDahA1MpwCoreParameter): String = "DitDahA1MpwCore"
+
+  def architecture(p: DitDahA1MpwCoreParameter) =
+    val io = summon[Interface[DitDahA1MpwCoreIO]]
+    val cpu = DitDahA1Module.instantiate(p.cpu)
+
+    cpu.io.clock :<= io.clock
+    cpu.io.clkAlwaysOn.get := io.aonClock.clock
+    cpu.io.reset :<= io.reset
+    cpu.io.systemReset.get.req := io.warmReset.reset.asBool
+    cpu.io.timeTick.get :<= io.timeTick
+    cpu.io.meip.get :<= io.meip
+    for dst <- cpu.io.seip; src <- io.seip do dst :<= src
+    io.axi :<>= cpu.io.axi.get
+    for dst <- cpu.io.dmaAxi; src <- io.dmaAxi do dst :<>= src
+
+    val jDst = cpu.io.jtag.get
+    jDst.tck := io.jtag.tck
+    jDst.trstN := io.jtag.trstN
+    jDst.tms := io.jtag.tms
+    jDst.tdi := io.jtag.tdi
+    io.jtag.tdo := jDst.tdo
+    io.jtag.tdoEnable := jDst.tdoEnable
+
+    val dDst = cpu.io.dft.get
+    dDst.testMode := io.dft.testMode
+    dDst.scanEnable := io.dft.scanEnable
+    dDst.clockBypass := io.dft.clockBypass
+
+    cpu.io.resetVector.get(0) := io.bringup.bootSel.?(BigInt(p.bootRomVector).U(64), BigInt(p.ramVector).U(64))
+    cpu.io.resethaltreq.get := io.bringup.resethaltreq
+    cpu.io.rnmi.get(0).pending := io.bringup.nmi
+    cpu.io.rnmi.get(0).cause := 1.U(63)
+    cpu.io.rnmiVector.get := io.bringup.bootSel.?(BigInt(p.bootRomNmiVector).U(64), BigInt(p.ramNmiVector).U(64))
+    cpu.io.clusterId.get := p.clusterId.U(8)
+    cpu.io.hartIdBase.get := p.hartIdBase.U(10)
+    cpu.io.mimpid.get := BigInt(p.mimpid).U(32)
+    cpu.io.jtagIdcode.get := BigInt(p.jtagIdcode).U(32)
+
+    val pwr = cpu.io.power.get
+    pwr.qreqn := io.power.qreqn
+    pwr.l2FlushDone := true.B
+    io.power.qacceptn := pwr.qacceptn
+    io.power.qdeny := pwr.qdeny
+    io.power.qactive := pwr.qactive
+    io.power.clockGateEn := pwr.clockGateEn
+
+    io.status.trap := cpu.io.status.trap
+    io.status.busy := cpu.io.status.busy
+    io.status.sleep := cpu.io.status.sleep
+    io.status.halted := cpu.io.hartHalted.get(0)
+    io.status.err := cpu.io.criticalErr.get
+
+// ---------------------------------------------------------------------------
 // 2. AppA1Subsystem: Native Syntheke A1 Application Subsystem
 //    Reuses DitDahA1Module, DitDahA1SynthekePlic, DitDahA1Uart16550, and
 //    DitDahA1StressGen directly from deps/ditdah-a1 + DitDahUartBridge from soc/src/ip.
@@ -430,6 +543,50 @@ object AppA1Subsystem:
         DitDahA1SynthekeFpga.withChiInterconnect(base0, chiTopology, chiPipelineStages, chiLCreditDepth)
       else base0
     val cpu = base.cpu.copy(
+      memoryRegions = socMemoryRegions(ramBytes, enableStressGen, enableUartBridge),
+      enableFormalLayers = enableFormalLayers
+    )
+    cpu.validateRtl()
+    AppA1Config(
+      cpu = cpu,
+      clockHz = clockHz,
+      baudRate = baudRate,
+      memRegions = base.memRegions,
+      uartRegion = base.uartRegion,
+      plicRegion = base.plicRegion,
+      stressRegion = Option.when(enableStressGen)(base.stressRegion),
+      ubridgeRegion = Option.when(enableUartBridge)(AddressRange("uart_bridge", ubridgeBase, BigInt("1000", 16))),
+      stressIrqCount = if enableStressGen then base.stressIrqCount else 0,
+      exposeUbridgeTaps = exposeUbridgeTaps,
+      enableFormalLayers = enableFormalLayers
+    )
+
+  def mpw1hConfig(
+    clockHz: Long = 40000000L,
+    baudRate: Int = 115200,
+    ramBytes: BigInt = BigInt("00100000", 16),
+    jtagIdcode: Long = 0xa1000001L,
+    enableStressGen: Boolean = true,
+    enableUartBridge: Boolean = true,
+    exposeUbridgeTaps: Boolean = true,
+    enableFormalLayers: Boolean = false
+  ): AppA1Config =
+    val base =
+      if enableStressGen then DitDahA1SynthekeFpga.simStressConfig(1, clockHz, baudRate, ramBytes)
+      else DitDahA1SynthekeFpga.sim1hConfig(clockHz, baudRate, ramBytes)
+    val cpu = base.cpu.copy(
+      chiInterconnect = false,
+      enableJtag = true,
+      jtagIdcode = Some(jtagIdcode),
+      debugBase = Some(BigInt("00000000", 16)),
+      enableDft = true,
+      enableAlwaysOnClock = true,
+      enablePowerControl = true,
+      enableBootStraps = true,
+      enableCoreStatus = true,
+      enableSmrnmi = true,
+      rnmiVector = DitDahA1SynthekeFpga.defaultRamBase + BigInt("40", 16),
+      enableExternalResetVector = true,
       memoryRegions = socMemoryRegions(ramBytes, enableStressGen, enableUartBridge),
       enableFormalLayers = enableFormalLayers
     )

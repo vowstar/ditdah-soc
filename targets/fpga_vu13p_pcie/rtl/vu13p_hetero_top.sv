@@ -61,7 +61,7 @@ module vu13p_hetero_top #(
 
     logic cpu_rst_release;
     logic a1_trap, a1_busy, a1_sleep;
-    logic e1_trap, e1_busy, e1_sleep, e1_irq_pending;
+    logic e1_trap, e1_busy, e1_sleep, e1_irq_pending, e1_halted, e1_lockup, e1_debug_wake;
     logic e2_trap, e2_busy, e2_sleep;
     logic uart1_tx, uart2_tx, e1_tdo, e1_tdo_en;
 
@@ -196,6 +196,9 @@ module vu13p_hetero_top #(
         .e1Status_busy          (e1_busy),
         .e1Status_sleep         (e1_sleep),
         .e1Status_irqPending    (e1_irq_pending),
+        .e1Status_halted        (e1_halted),
+        .e1Status_lockup        (e1_lockup),
+        .e1Status_debugWake     (e1_debug_wake),
         .e2Status_trap          (e2_trap),
         .e2Status_busy          (e2_busy),
         .e2Status_sleep         (e2_sleep)
@@ -286,7 +289,7 @@ module vu13p_hetero_top #(
         sys_rst_n, uart_cts_n, mmcm_locked,
         a1m_awregion, a1m_arregion,
         uart1_tx, uart2_tx, e1_tdo, e1_tdo_en,
-        e1_trap, e1_busy, e1_sleep, e1_irq_pending,
+        e1_trap, e1_busy, e1_sleep, e1_irq_pending, e1_halted, e1_lockup, e1_debug_wake,
         e2_trap, e2_busy, e2_sleep
     };
 endmodule

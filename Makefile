@@ -17,7 +17,7 @@ SW_BUILD     := $(BUILD_DIR)/sw
 SIM_SCRIPT   := targets/sim_verilator/run_sim.py
 USP_MEM_REPL := tech/fpga_xilinx_usp/mem_replace/replace_memories_usp.py
 
-.PHONY: all elaborate elaborate-all elaborate-chi-ext fpga-rtl sw-smoke sim-e1 sim-e2 sim-a1 sim-hetero sim-all formal bootrom reuse-lint clean
+.PHONY: all elaborate elaborate-all elaborate-mpw elaborate-chi-ext fpga-rtl sw-smoke sim-e1 sim-e2 sim-a1 sim-hetero sim-all formal bootrom reuse-lint clean
 
 all: sim-all formal
 
@@ -29,6 +29,9 @@ elaborate-all:
 	$(ELABORATE) --design single_e2 --output $(BUILD_DIR)/single_e2 $(ELABORATE_FLAGS)
 	$(ELABORATE) --design single_a1 --output $(BUILD_DIR)/single_a1 $(ELABORATE_FLAGS)
 	$(ELABORATE) --design hetero_a1_e1_e2 --output $(BUILD_DIR)/hetero_a1_e1_e2 $(ELABORATE_FLAGS)
+
+elaborate-mpw:
+	$(ELABORATE) --design mpw_a1_e1_e2 --output $(BUILD_DIR)/mpw_a1_e1_e2 $(ELABORATE_FLAGS)
 
 elaborate-chi-ext:
 	$(ELABORATE) --design chi_dual_cluster_axi5 --output $(BUILD_DIR)/chi_dual_cluster_axi5 $(ELABORATE_FLAGS)

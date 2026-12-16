@@ -107,7 +107,8 @@ object DitDahSocRstDist
 case class DitDahSocTimebaseParameter(
   clockHz: Long = 40000000L,
   targetHz: Long = 1000000L,
-  enableFormalLayers: Boolean = false
+  enableFormalLayers: Boolean = false,
+  enableExtTick: Boolean = false
 ) extends Parameter derives ReadWriter:
   require(clockHz > 0L && targetHz > 0L && clockHz >= targetHz, s"invalid timebase ratio $clockHz / $targetHz")
   require(clockHz / targetHz <= Int.MaxValue.toLong, s"timebase divider overflow: $clockHz / $targetHz")
@@ -120,9 +121,11 @@ class DitDahSocTimebaseProbe(parameter: DitDahSocTimebaseParameter)
     extends DVBundle[DitDahSocTimebaseParameter, DitDahSocTimebaseLayers](parameter)
 
 class DitDahSocTimebaseIO(parameter: DitDahSocTimebaseParameter) extends HWBundle(parameter):
-  val clock = Flipped(new ClockBundle)
-  val reset = Flipped(new ResetBundle)
-  val pulse = Aligned(new PulseBundle)
+  val clock   = Flipped(new ClockBundle)
+  val reset   = Flipped(new ResetBundle)
+  val extTick = Option.when(parameter.enableExtTick)(Flipped(new PulseBundle))
+  val extSel  = Option.when(parameter.enableExtTick)(Flipped(new PulseBundle))
+  val pulse   = Aligned(new PulseBundle)
 
 @generator
 object DitDahSocTimebase
@@ -132,7 +135,8 @@ object DitDahSocTimebase
       DitDahSocTimebaseIO,
       DitDahSocTimebaseProbe
     ]:
-  override def moduleName(parameter: DitDahSocTimebaseParameter): String = "DitDahSocTimebase"
+  override def moduleName(parameter: DitDahSocTimebaseParameter): String =
+    if parameter.enableExtTick then "DitDahSocTimebaseMux" else "DitDahSocTimebase"
 
   def architecture(parameter: DitDahSocTimebaseParameter) =
     val io = summon[Interface[DitDahSocTimebaseIO]]
@@ -140,8 +144,9 @@ object DitDahSocTimebase
     given ResetScope = ResetScope.syncActiveHigh(io.reset.reset)
 
     val div = parameter.divisor
+    val internalTick = Wire(Bool())
     if div <= 1 then
-      io.pulse.tick := true.B
+      internalTick := true.B
     else
       val divW = math.max(1, 32 - Integer.numberOfLeadingZeros(div - 1))
       val maxCnt = (div - 1).U(divW)
@@ -154,7 +159,7 @@ object DitDahSocTimebase
         cnt := (cnt + 1.U(divW)).asBits.bits(divW - 1, 0).asUInt
         tick := false.B
       }
-      io.pulse.tick := tick
+      internalTick := tick
 
       DitDahSocFormal.safety(parameter.enableFormalLayers):
         DitDahSocFormal.assertActive(cnt <= maxCnt, "timebase_cnt_bounded")
@@ -162,3 +167,8 @@ object DitDahSocTimebase
 
       DitDahSocFormal.cover(parameter.enableFormalLayers):
         DitDahSocFormal.coverActive(tick, "timebase_cover_tick")
+
+    val outTick: Referable[Bool] = (io.extSel, io.extTick) match
+      case (Some(sel), Some(ext)) => sel.tick.?(ext.tick, internalTick)
+      case _                      => internalTick
+    io.pulse.tick := outTick

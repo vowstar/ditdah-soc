@@ -41,30 +41,241 @@ object SocStatusProtocol extends Protocol:
 
 object E1StatusProtocol extends Protocol:
   type ClockRef = DomainRef[ClockDomain.type]
+  final case class Shape(extended: Boolean = false) derives Writer
   final case class Facts(clock: ClockRef) derives Writer
 
-  type Down = Endpoint[Unit, Facts]
-  type Up   = Endpoint[Unit, Facts]
-  type Edge = Unit
+  type Param = Shape | Unit
+  given Writer[Param] = upickle.default.writer[ujson.Value].comap[Param] {
+    case s: Shape => upickle.default.writeJs(s)
+    case _: Unit  => upickle.default.writeJs(Shape(false))
+  }
+
+  type Down = Endpoint[Param, Facts]
+  type Up   = Endpoint[Param, Facts]
+  type Edge = Boolean
+
+  private def isExtended(p: Param): Boolean = p match
+    case s: Shape => s.extended
+    case _: Unit  => false
 
   def negotiate(down: Down, up: Up, check: Protocol.Check): Edge =
+    val ext = isExtended(down.params)
+    check(ext == isExtended(up.params), s"e1 status shape mismatch: ${down.params} vs ${up.params}")
     for d <- down.facts; u <- up.facts do
       check(
         for _ <- d.clock.properties; _ <- u.clock.properties yield d.clock == u.clock,
         s"e1 status clock domain mismatch: ${d.clock} vs ${u.clock}"
       )
-    ()
+    ext
 
   override def mapDomains(down: Down, up: Up, edge: Edge)(f: DomainMap): (Down, Up, Edge) =
     (down.map(identity, x => Facts(f(x.clock))), up.map(identity, x => Facts(f(x.clock))), edge)
 
+  def portType(edge: Edge): ProtocolInterface.Bundle =
+    val base = Vector(
+      ProtocolInterface.Field("trap", ProtocolInterface.Bool),
+      ProtocolInterface.Field("busy", ProtocolInterface.Bool),
+      ProtocolInterface.Field("sleep", ProtocolInterface.Bool),
+      ProtocolInterface.Field("irqPending", ProtocolInterface.Bool)
+    )
+    val extra = if edge then
+      Vector(
+        ProtocolInterface.Field("halted", ProtocolInterface.Bool),
+        ProtocolInterface.Field("lockup", ProtocolInterface.Bool),
+        ProtocolInterface.Field("debugWake", ProtocolInterface.Bool)
+      )
+    else Vector.empty
+    ProtocolInterface.Bundle(base ++ extra)
+
+// ---------------------------------------------------------------------------
+// MPW tapeout bundles and protocols (DFT, bring-up, Q-Channel, extended status)
+// ---------------------------------------------------------------------------
+
+class SocDftBundle extends Bundle:
+  val testMode:    BundleField[Bool] = Aligned(Bool())
+  val scanEnable:  BundleField[Bool] = Aligned(Bool())
+  val clockBypass: BundleField[Bool] = Aligned(Bool())
+
+class SocBringupBundle extends Bundle:
+  val bootSel:      BundleField[Bool] = Aligned(Bool())
+  val rtcSel:       BundleField[Bool] = Aligned(Bool())
+  val resethaltreq: BundleField[Bool] = Aligned(Bool())
+  val nmi:          BundleField[Bool] = Aligned(Bool())
+
+class SocPowerQChannelBundle extends Bundle:
+  val qreqn:       BundleField[Bool] = Flipped(Bool())
+  val qacceptn:    BundleField[Bool] = Aligned(Bool())
+  val qdeny:       BundleField[Bool] = Aligned(Bool())
+  val qactive:     BundleField[Bool] = Aligned(Bool())
+  val clockGateEn: BundleField[Bool] = Aligned(Bool())
+
+class SocA1StatusBundle extends Bundle:
+  val trap:   BundleField[Bool] = Aligned(Bool())
+  val busy:   BundleField[Bool] = Aligned(Bool())
+  val sleep:  BundleField[Bool] = Aligned(Bool())
+  val halted: BundleField[Bool] = Aligned(Bool())
+  val err:    BundleField[Bool] = Aligned(Bool())
+
+class SocE1MpwStatusBundle extends Bundle:
+  val trap:       BundleField[Bool] = Aligned(Bool())
+  val busy:       BundleField[Bool] = Aligned(Bool())
+  val sleep:      BundleField[Bool] = Aligned(Bool())
+  val irqPending: BundleField[Bool] = Aligned(Bool())
+  val halted:     BundleField[Bool] = Aligned(Bool())
+  val err:        BundleField[Bool] = Aligned(Bool())
+  val debugWake:  BundleField[Bool] = Aligned(Bool())
+
+class SocE2MpwStatusBundle extends Bundle:
+  val trap:      BundleField[Bool] = Aligned(Bool())
+  val busy:      BundleField[Bool] = Aligned(Bool())
+  val sleep:     BundleField[Bool] = Aligned(Bool())
+  val halted:    BundleField[Bool] = Aligned(Bool())
+  val err:       BundleField[Bool] = Aligned(Bool())
+  val debugWake: BundleField[Bool] = Aligned(Bool())
+
+object SocDftProtocol extends Protocol:
+  type Down = Endpoint[Unit, Unit]
+  type Up   = Endpoint[Unit, Unit]
+  type Edge = Unit
+  def negotiate(down: Down, up: Up, check: Protocol.Check): Edge = ()
+  def portType(edge: Edge): ProtocolInterface.Bundle =
+    ProtocolInterface.Bundle(
+      Vector(
+        ProtocolInterface.Field("testMode", ProtocolInterface.Bool),
+        ProtocolInterface.Field("scanEnable", ProtocolInterface.Bool),
+        ProtocolInterface.Field("clockBypass", ProtocolInterface.Bool)
+      )
+    )
+
+object SocBringupProtocol extends Protocol:
+  type ClockRef = DomainRef[ClockDomain.type]
+  final case class Facts(clock: ClockRef) derives Writer
+  type Down = Endpoint[Unit, Facts]
+  type Up   = Endpoint[Unit, Facts]
+  type Edge = Unit
+  def negotiate(down: Down, up: Up, check: Protocol.Check): Edge =
+    for d <- down.facts; u <- up.facts do
+      check(
+        for _ <- d.clock.properties; _ <- u.clock.properties yield d.clock == u.clock,
+        s"bringup clock domain mismatch: ${d.clock} vs ${u.clock}"
+      )
+    ()
+  override def mapDomains(down: Down, up: Up, edge: Edge)(f: DomainMap): (Down, Up, Edge) =
+    (down.map(identity, x => Facts(f(x.clock))), up.map(identity, x => Facts(f(x.clock))), edge)
+  def portType(edge: Edge): ProtocolInterface.Bundle =
+    ProtocolInterface.Bundle(
+      Vector(
+        ProtocolInterface.Field("bootSel", ProtocolInterface.Bool),
+        ProtocolInterface.Field("rtcSel", ProtocolInterface.Bool),
+        ProtocolInterface.Field("resethaltreq", ProtocolInterface.Bool),
+        ProtocolInterface.Field("nmi", ProtocolInterface.Bool)
+      )
+    )
+
+object SocPowerQChannelProtocol extends Protocol:
+  type ClockRef = DomainRef[ClockDomain.type]
+  final case class Facts(clock: ClockRef) derives Writer
+  type Down = Endpoint[Unit, Facts]
+  type Up   = Endpoint[Unit, Facts]
+  type Edge = Unit
+  def negotiate(down: Down, up: Up, check: Protocol.Check): Edge =
+    for d <- down.facts; u <- up.facts do
+      check(
+        for _ <- d.clock.properties; _ <- u.clock.properties yield d.clock == u.clock,
+        s"power qchannel clock domain mismatch: ${d.clock} vs ${u.clock}"
+      )
+    ()
+  override def mapDomains(down: Down, up: Up, edge: Edge)(f: DomainMap): (Down, Up, Edge) =
+    (down.map(identity, x => Facts(f(x.clock))), up.map(identity, x => Facts(f(x.clock))), edge)
+  def portType(edge: Edge): ProtocolInterface.Bundle =
+    ProtocolInterface.Bundle(
+      Vector(
+        ProtocolInterface.Field("qreqn", ProtocolInterface.Bool, flipped = true),
+        ProtocolInterface.Field("qacceptn", ProtocolInterface.Bool),
+        ProtocolInterface.Field("qdeny", ProtocolInterface.Bool),
+        ProtocolInterface.Field("qactive", ProtocolInterface.Bool),
+        ProtocolInterface.Field("clockGateEn", ProtocolInterface.Bool)
+      )
+    )
+
+object SocA1StatusProtocol extends Protocol:
+  type ClockRef = DomainRef[ClockDomain.type]
+  final case class Facts(clock: ClockRef) derives Writer
+  type Down = Endpoint[Unit, Facts]
+  type Up   = Endpoint[Unit, Facts]
+  type Edge = Unit
+  def negotiate(down: Down, up: Up, check: Protocol.Check): Edge =
+    for d <- down.facts; u <- up.facts do
+      check(
+        for _ <- d.clock.properties; _ <- u.clock.properties yield d.clock == u.clock,
+        s"a1 status clock domain mismatch: ${d.clock} vs ${u.clock}"
+      )
+    ()
+  override def mapDomains(down: Down, up: Up, edge: Edge)(f: DomainMap): (Down, Up, Edge) =
+    (down.map(identity, x => Facts(f(x.clock))), up.map(identity, x => Facts(f(x.clock))), edge)
   def portType(edge: Edge): ProtocolInterface.Bundle =
     ProtocolInterface.Bundle(
       Vector(
         ProtocolInterface.Field("trap", ProtocolInterface.Bool),
         ProtocolInterface.Field("busy", ProtocolInterface.Bool),
         ProtocolInterface.Field("sleep", ProtocolInterface.Bool),
-        ProtocolInterface.Field("irqPending", ProtocolInterface.Bool)
+        ProtocolInterface.Field("halted", ProtocolInterface.Bool),
+        ProtocolInterface.Field("err", ProtocolInterface.Bool)
+      )
+    )
+
+object SocE1MpwStatusProtocol extends Protocol:
+  type ClockRef = DomainRef[ClockDomain.type]
+  final case class Facts(clock: ClockRef) derives Writer
+  type Down = Endpoint[Unit, Facts]
+  type Up   = Endpoint[Unit, Facts]
+  type Edge = Unit
+  def negotiate(down: Down, up: Up, check: Protocol.Check): Edge =
+    for d <- down.facts; u <- up.facts do
+      check(
+        for _ <- d.clock.properties; _ <- u.clock.properties yield d.clock == u.clock,
+        s"e1 mpw status clock domain mismatch: ${d.clock} vs ${u.clock}"
+      )
+    ()
+  override def mapDomains(down: Down, up: Up, edge: Edge)(f: DomainMap): (Down, Up, Edge) =
+    (down.map(identity, x => Facts(f(x.clock))), up.map(identity, x => Facts(f(x.clock))), edge)
+  def portType(edge: Edge): ProtocolInterface.Bundle =
+    ProtocolInterface.Bundle(
+      Vector(
+        ProtocolInterface.Field("trap", ProtocolInterface.Bool),
+        ProtocolInterface.Field("busy", ProtocolInterface.Bool),
+        ProtocolInterface.Field("sleep", ProtocolInterface.Bool),
+        ProtocolInterface.Field("irqPending", ProtocolInterface.Bool),
+        ProtocolInterface.Field("halted", ProtocolInterface.Bool),
+        ProtocolInterface.Field("err", ProtocolInterface.Bool),
+        ProtocolInterface.Field("debugWake", ProtocolInterface.Bool)
+      )
+    )
+
+object SocE2MpwStatusProtocol extends Protocol:
+  type ClockRef = DomainRef[ClockDomain.type]
+  final case class Facts(clock: ClockRef) derives Writer
+  type Down = Endpoint[Unit, Facts]
+  type Up   = Endpoint[Unit, Facts]
+  type Edge = Unit
+  def negotiate(down: Down, up: Up, check: Protocol.Check): Edge =
+    for d <- down.facts; u <- up.facts do
+      check(
+        for _ <- d.clock.properties; _ <- u.clock.properties yield d.clock == u.clock,
+        s"e2 mpw status clock domain mismatch: ${d.clock} vs ${u.clock}"
+      )
+    ()
+  override def mapDomains(down: Down, up: Up, edge: Edge)(f: DomainMap): (Down, Up, Edge) =
+    (down.map(identity, x => Facts(f(x.clock))), up.map(identity, x => Facts(f(x.clock))), edge)
+  def portType(edge: Edge): ProtocolInterface.Bundle =
+    ProtocolInterface.Bundle(
+      Vector(
+        ProtocolInterface.Field("trap", ProtocolInterface.Bool),
+        ProtocolInterface.Field("busy", ProtocolInterface.Bool),
+        ProtocolInterface.Field("sleep", ProtocolInterface.Bool),
+        ProtocolInterface.Field("halted", ProtocolInterface.Bool),
+        ProtocolInterface.Field("err", ProtocolInterface.Bool),
+        ProtocolInterface.Field("debugWake", ProtocolInterface.Bool)
       )
     )
 
@@ -270,3 +481,105 @@ object DitDahTimeValueSink
   override def moduleName(p: DitDahTimeValueSinkParameter): String = "DitDahTimeValueSink"
   def architecture(p: DitDahTimeValueSinkParameter) =
     val _ = summon[Interface[DitDahTimeValueSinkIO]]
+
+case class DitDahResetSinkParameter(dummy: Int = 0) extends Parameter derives ReadWriter
+class DitDahResetSinkLayers(p: DitDahResetSinkParameter) extends LayerInterface(p):
+  def layers = Seq.empty
+class DitDahResetSinkProbe(p: DitDahResetSinkParameter)
+    extends DVBundle[DitDahResetSinkParameter, DitDahResetSinkLayers](p)
+class DitDahResetSinkIO(p: DitDahResetSinkParameter) extends HWBundle(p):
+  val in = Flipped(new ResetBundle)
+
+@generator
+object DitDahResetSink
+    extends Generator[DitDahResetSinkParameter, DitDahResetSinkLayers, DitDahResetSinkIO, DitDahResetSinkProbe]:
+  override def moduleName(p: DitDahResetSinkParameter): String = "DitDahResetSink"
+  def architecture(p: DitDahResetSinkParameter) =
+    val _ = summon[Interface[DitDahResetSinkIO]]
+
+case class DitDahResetOrParameter(dummy: Int = 0) extends Parameter derives ReadWriter
+class DitDahResetOrLayers(p: DitDahResetOrParameter) extends LayerInterface(p):
+  def layers = Seq.empty
+class DitDahResetOrProbe(p: DitDahResetOrParameter)
+    extends DVBundle[DitDahResetOrParameter, DitDahResetOrLayers](p)
+class DitDahResetOrIO(p: DitDahResetOrParameter) extends HWBundle(p):
+  val a   = Flipped(new ResetBundle)
+  val b   = Flipped(new ResetBundle)
+  val out = Aligned(new ResetBundle)
+
+@generator
+object DitDahResetOr
+    extends Generator[DitDahResetOrParameter, DitDahResetOrLayers, DitDahResetOrIO, DitDahResetOrProbe]:
+  override def moduleName(p: DitDahResetOrParameter): String = "DitDahResetOr"
+  def architecture(p: DitDahResetOrParameter) =
+    val io = summon[Interface[DitDahResetOrIO]]
+    io.out.reset := (io.a.reset.asBool | io.b.reset.asBool).asReset
+
+case class DitDahSocDftFanoutParameter(dummy: Int = 0) extends Parameter derives ReadWriter
+class DitDahSocDftFanoutLayers(p: DitDahSocDftFanoutParameter) extends LayerInterface(p):
+  def layers = Seq.empty
+class DitDahSocDftFanoutProbe(p: DitDahSocDftFanoutParameter)
+    extends DVBundle[DitDahSocDftFanoutParameter, DitDahSocDftFanoutLayers](p)
+class DitDahSocDftFanoutIO(p: DitDahSocDftFanoutParameter) extends HWBundle(p):
+  val in = Flipped(new SocDftBundle)
+  val o0 = Aligned(new SocDftBundle)
+  val o1 = Aligned(new SocDftBundle)
+  val o2 = Aligned(new SocDftBundle)
+
+@generator
+object DitDahSocDftFanout
+    extends Generator[DitDahSocDftFanoutParameter, DitDahSocDftFanoutLayers, DitDahSocDftFanoutIO, DitDahSocDftFanoutProbe]:
+  override def moduleName(p: DitDahSocDftFanoutParameter): String = "DitDahSocDftFanout"
+  def architecture(p: DitDahSocDftFanoutParameter) =
+    val io = summon[Interface[DitDahSocDftFanoutIO]]
+    io.o0 :<= io.in
+    io.o1 :<= io.in
+    io.o2 :<= io.in
+
+case class DitDahSocBringupFanoutParameter(dummy: Int = 0) extends Parameter derives ReadWriter
+class DitDahSocBringupFanoutLayers(p: DitDahSocBringupFanoutParameter) extends LayerInterface(p):
+  def layers = Seq.empty
+class DitDahSocBringupFanoutProbe(p: DitDahSocBringupFanoutParameter)
+    extends DVBundle[DitDahSocBringupFanoutParameter, DitDahSocBringupFanoutLayers](p)
+class DitDahSocBringupFanoutIO(p: DitDahSocBringupFanoutParameter) extends HWBundle(p):
+  val in      = Flipped(new SocBringupBundle)
+  val o0      = Aligned(new SocBringupBundle)
+  val o1      = Aligned(new SocBringupBundle)
+  val o2      = Aligned(new SocBringupBundle)
+  val rtcSel0 = Aligned(new PulseBundle)
+  val rtcSel1 = Aligned(new PulseBundle)
+  val rtcSel2 = Aligned(new PulseBundle)
+
+@generator
+object DitDahSocBringupFanout
+    extends Generator[DitDahSocBringupFanoutParameter, DitDahSocBringupFanoutLayers, DitDahSocBringupFanoutIO, DitDahSocBringupFanoutProbe]:
+  override def moduleName(p: DitDahSocBringupFanoutParameter): String = "DitDahSocBringupFanout"
+  def architecture(p: DitDahSocBringupFanoutParameter) =
+    val io = summon[Interface[DitDahSocBringupFanoutIO]]
+    io.o0 :<= io.in
+    io.o1 :<= io.in
+    io.o2 :<= io.in
+    io.rtcSel0.tick := io.in.rtcSel
+    io.rtcSel1.tick := io.in.rtcSel
+    io.rtcSel2.tick := io.in.rtcSel
+
+case class DitDahPulseFanout3Parameter(dummy: Int = 0) extends Parameter derives ReadWriter
+class DitDahPulseFanout3Layers(p: DitDahPulseFanout3Parameter) extends LayerInterface(p):
+  def layers = Seq.empty
+class DitDahPulseFanout3Probe(p: DitDahPulseFanout3Parameter)
+    extends DVBundle[DitDahPulseFanout3Parameter, DitDahPulseFanout3Layers](p)
+class DitDahPulseFanout3IO(p: DitDahPulseFanout3Parameter) extends HWBundle(p):
+  val in = Flipped(new PulseBundle)
+  val o0 = Aligned(new PulseBundle)
+  val o1 = Aligned(new PulseBundle)
+  val o2 = Aligned(new PulseBundle)
+
+@generator
+object DitDahPulseFanout3
+    extends Generator[DitDahPulseFanout3Parameter, DitDahPulseFanout3Layers, DitDahPulseFanout3IO, DitDahPulseFanout3Probe]:
+  override def moduleName(p: DitDahPulseFanout3Parameter): String = "DitDahPulseFanout3"
+  def architecture(p: DitDahPulseFanout3Parameter) =
+    val io = summon[Interface[DitDahPulseFanout3IO]]
+    io.o0 :<= io.in
+    io.o1 :<= io.in
+    io.o2 :<= io.in

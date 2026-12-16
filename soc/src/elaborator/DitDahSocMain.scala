@@ -14,6 +14,7 @@ object DitDahSocMain:
     "single_e1",
     "single_e2",
     "hetero_a1_e1_e2",
+    "mpw_a1_e1_e2",
     "vu13p_4h_rvv_stress",
     "chi_dual_cluster_axi5",
     "chi_ext_snf_axi5",
@@ -52,6 +53,9 @@ object DitDahSocMain:
 
   private def bundleFpuVerilog(rtlDir: Path, repoRoot: Path, cpuParamOpt: Option[DitDahA1Parameter]): Unit =
     cpuParamOpt.foreach { cpu =>
+      val a1Rtl = repoRoot.resolve("deps/ditdah-a1/rtl")
+      if cpu.enableDft && cpu.enableJtag then
+        Files.copy(a1Rtl.resolve("DitDahA1ClockMux.sv"), rtlDir.resolve("DitDahA1ClockMux.sv"), StandardCopyOption.REPLACE_EXISTING)
       val needScalar = cpu.floatingPointBits > 0 && Files.isRegularFile(rtlDir.resolve("DitDahA1Backend.sv"))
       val needVector = cpu.enableVector && (
         Files.isRegularFile(rtlDir.resolve("DitDahA1VectorFp.sv")) ||
@@ -59,7 +63,6 @@ object DitDahSocMain:
           Files.isRegularFile(rtlDir.resolve("DitDahA1Backend.sv"))
       )
       if needScalar || needVector then
-        val a1Rtl = repoRoot.resolve("deps/ditdah-a1/rtl")
         val libDir = a1Rtl.resolve("ieee754")
         if needScalar then
           Files.copy(a1Rtl.resolve("DitDahA1Fpu.sv"), rtlDir.resolve("DitDahA1Fpu.sv"), StandardCopyOption.REPLACE_EXISTING)
@@ -190,6 +193,12 @@ object DitDahSocMain:
           chiTopology = chiTopology,
           chiPipelineStages = chiPipelineStages,
           chiLCreditDepth = chiLCreditDepth
+        )
+      case "mpw_a1_e1_e2" =>
+        HeteroA1E1E2Soc.buildMpw(
+          clockHz = clockHz,
+          baudRate = baudRate,
+          enableFormalLayers = formalLayers
         )
       case "vu13p_4h_rvv_stress" =>
         Vu13p4hRvvStressSoc.build(
