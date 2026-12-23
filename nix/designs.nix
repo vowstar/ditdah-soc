@@ -7,6 +7,10 @@ let
       name = "single_a1";
       manifest = ../designs/single_a1.toml;
     };
+    single-a3 = {
+      name = "single_a3";
+      manifest = ../designs/single_a3.toml;
+    };
     single-e1 = {
       name = "single_e1";
       manifest = ../designs/single_e1.toml;
@@ -19,9 +23,17 @@ let
       name = "hetero_a1_e1_e2";
       manifest = ../designs/hetero_a1_e1_e2.toml;
     };
+    hetero-a3-a1-e1-e2 = {
+      name = "hetero_a3_a1_e1_e2";
+      manifest = ../designs/hetero_a3_a1_e1_e2.toml;
+    };
     vu13p-4h-rvv-stress = {
       name = "vu13p_4h_rvv_stress";
       manifest = ../designs/vu13p_4h_rvv_stress.toml;
+    };
+    a3-4h-chi-l3-rvv = {
+      name = "a3_4h_chi_l3_rvv";
+      manifest = ../designs/a3_4h_chi_l3_rvv.toml;
     };
   };
 

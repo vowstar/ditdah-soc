@@ -15,6 +15,7 @@ import com.vowstar.ditdah.a1.{
   DitDahA1Uart16550Parameter,
   given
 }
+import com.vowstar.ditdah.a3.DitDahA3Parameter
 import com.vowstar.ditdah.e1.DitDahE1Module
 import com.vowstar.ditdah.protocol.*
 import com.vowstar.ditdah.soc.ip.*
@@ -65,7 +66,8 @@ final case class SocBuildResult(
   resolved: ResolvedDesign[?],
   addrMap: ujson.Obj,
   spec: ujson.Obj,
-  a1CpuParameter: Option[DitDahA1Parameter]
+  a1CpuParameter: Option[DitDahA1Parameter],
+  a3CpuParameter: Option[DitDahA3Parameter] = None
 )
 
 object SingleA1Soc:

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Huang Rui <vowstar@gmail.com>
 # SPDX-License-Identifier: MIT
 {
-  description = "DitDah-SoC: Zaozi + Syntheke RISC-V SoC integration for A1, E1, and E2";
+  description = "DitDah-SoC: Zaozi + Syntheke RISC-V SoC integration for A3, A1, E1, and E2";
 
   inputs = {
     zaozi.url = "github:xinpian-tech/zaozi/6124c26ba317498b5e24c75a956611597a6d568a";

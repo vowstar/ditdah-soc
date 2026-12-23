@@ -29,7 +29,7 @@ let
     "-O=-experimental"
   ];
 
-  # Compiles unified Scala sources (soc/src + deps/ditdah-{a1,e1,e2}) with content-addressed cache.
+  # Compiles unified Scala sources (soc/src + deps/ditdah-{a1,a3,e1,e2}) with content-addressed cache.
   ditdahSocScala = pkgs.writeShellScriptBin "ditdah-soc-scala" ''
     set -euo pipefail
     repoRoot="''${DITDAH_SOC_ROOT:-$(pwd)}"
@@ -42,68 +42,145 @@ let
       shift
     fi
 
-    collectSources() {
-      local root="$1"
-      local hasSocProtocols=0
-      if [ -d "$root/soc/src/protocols" ] && ${pkgs.gnugrep}/bin/grep -rql "object Axi4Protocol" "$root/soc/src/protocols" 2>/dev/null; then
-        hasSocProtocols=1
+    compileUnit() {
+      local unitName="$1"
+      local extraCp="$2"
+      shift 2
+      local -a unitFiles=("$@")
+      LAST_CLS=""
+      LAST_FULL_CP=""
+      if [ "''${#unitFiles[@]}" -eq 0 ]; then
+        return 0
       fi
-      if [ -d "$root/soc/src" ]; then
-        ${pkgs.findutils}/bin/find "$root/soc/src" -type f -name '*.scala'
+      local -a extraArgs=()
+      if [ -n "$extraCp" ]; then
+        local IFS=':'
+        local p
+        for p in $extraCp; do
+          if [ -n "$p" ]; then
+            extraArgs+=(--extra-jars "$p")
+          fi
+        done
       fi
-      if [ -d "$root/deps/ditdah-a1/ditdah_a1/src" ]; then
-        if [ "$hasSocProtocols" = "1" ]; then
-          ${pkgs.findutils}/bin/find "$root/deps/ditdah-a1/ditdah_a1/src" -type f -name '*.scala' \
-            ! -path '*/protocols/StandardProtocols.scala'
-        else
-          ${pkgs.findutils}/bin/find "$root/deps/ditdah-a1/ditdah_a1/src" -type f -name '*.scala'
-        fi
+      local uHash
+      uHash=$(
+        {
+          printf '%s\n' "$unitName" "${pkgs.scala-cli}" ${scalaCompileArgs} "$extraCp"
+          printf '%s\0' "''${unitFiles[@]}" | ${pkgs.findutils}/bin/xargs -0 ${pkgs.coreutils}/bin/sha256sum
+        } | ${pkgs.coreutils}/bin/sha256sum | ${pkgs.coreutils}/bin/cut -c1-24
+      )
+      local uDir="$cacheBase/''${unitName}-''${uHash}"
+      local uLock="$cacheBase/''${unitName}-''${uHash}.lock"
+      if [ ! -f "$uDir/ready" ]; then
+        (
+          ${pkgs.util-linux}/bin/flock 9
+          if [ ! -f "$uDir/ready" ]; then
+            rm -rf "$uDir"
+            mkdir -p "$uDir/ws"
+            trap 'if [ ! -f "$uDir/ready" ]; then rm -rf "$uDir"; fi' EXIT
+            local fullCp
+            fullCp=$(
+              JAVA_TOOL_OPTIONS="''${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Xmx4g" \
+                ${pkgs.scala-cli}/bin/scala-cli compile --print-classpath ${scalaCompileArgs} \
+                "''${extraArgs[@]}" --workspace "$uDir/ws" "''${unitFiles[@]}" \
+                | ${pkgs.coreutils}/bin/tail -n 1
+            )
+            local clsDir="''${fullCp%%:*}"
+            test -d "$clsDir"
+            printf '%s\n' "$clsDir" > "$uDir/cls.txt"
+            printf '%s\n' "$fullCp" > "$uDir/cp.txt"
+            touch "$uDir/ready"
+          fi
+        ) 9>"$uLock"
       fi
-      if [ -d "$root/deps/ditdah-e1/ditdah_e1/src" ]; then
-        ${pkgs.findutils}/bin/find "$root/deps/ditdah-e1/ditdah_e1/src" -type f -name '*.scala' \
-          ! -path '*/protocols/StandardProtocols.scala' \
-          ! -name 'DitDahE1SynthekeSoc.scala'
-      fi
-      if [ -d "$root/deps/ditdah-e2/ditdah_e2/src" ]; then
-        ${pkgs.findutils}/bin/find "$root/deps/ditdah-e2/ditdah_e2/src" -type f -name '*.scala' \
-          ! -path '*/protocols/StandardProtocols.scala' \
-          ! -name 'DitDahE2SynthekePlatform.scala'
-      fi
+      LAST_CLS=$(<"$uDir/cls.txt")
+      LAST_FULL_CP=$(<"$uDir/cp.txt")
     }
-
-    mapfile -t scalaFiles < <(collectSources "$repoRoot" | ${pkgs.coreutils}/bin/sort)
-    if [ "''${#scalaFiles[@]}" -eq 0 ]; then
-      echo "ERROR: No Scala sources found under $repoRoot/soc/src or $repoRoot/deps" >&2
-      exit 1
-    fi
 
     cacheBase="''${DITDAH_SCALA_CACHE:-''${XDG_CACHE_HOME:-''${HOME:-/tmp}/.cache}/ditdah-soc-scala}"
     mkdir -p "$cacheBase"
-    srcHash=$(
-      {
-        printf '%s\n' "${pkgs.scala-cli}" ${scalaCompileArgs}
-        printf '%s\0' "''${scalaFiles[@]}" | ${pkgs.findutils}/bin/xargs -0 ${pkgs.coreutils}/bin/sha256sum
-      } | ${pkgs.coreutils}/bin/sha256sum | ${pkgs.coreutils}/bin/cut -c1-24
-    )
-    entryDir="$cacheBase/$srcHash"
-    lockFile="$cacheBase/$srcHash.lock"
-    if [ ! -f "$entryDir/ready" ]; then
-      (
-        ${pkgs.util-linux}/bin/flock 9
-        if [ ! -f "$entryDir/ready" ]; then
-          rm -rf "$entryDir"
-          mkdir -p "$entryDir/ws"
-          trap 'if [ ! -f "$entryDir/ready" ]; then rm -rf "$entryDir"; fi' EXIT
-          ${pkgs.scala-cli}/bin/scala-cli compile --print-classpath ${scalaCompileArgs} \
-            --workspace "$entryDir/ws" "''${scalaFiles[@]}" | ${pkgs.coreutils}/bin/tail -n 1 > "$entryDir/cp.txt"
-          test -s "$entryDir/cp.txt"
-          touch "$entryDir/ready"
-        fi
-      ) 9>"$lockFile"
+
+    protoFiles=()
+    if [ -d "$repoRoot/soc/src/protocols" ]; then
+      mapfile -t protoFiles < <(${pkgs.findutils}/bin/find "$repoRoot/soc/src/protocols" -type f -name '*.scala' | ${pkgs.coreutils}/bin/sort)
     fi
-    cpStr=$(<"$entryDir/cp.txt")
+    hasSocProtocols=0
+    if [ "''${#protoFiles[@]}" -gt 0 ] && ${pkgs.gnugrep}/bin/grep -rql "object Axi4Protocol" "$repoRoot/soc/src/protocols" 2>/dev/null; then
+      hasSocProtocols=1
+    fi
+
+    protoCls=""
+    if [ "''${#protoFiles[@]}" -gt 0 ]; then
+      compileUnit "protocols" "" "''${protoFiles[@]}"
+      protoCls="$LAST_CLS"
+    fi
+
+    coreCls="$protoCls"
+    appendCls() {
+      if [ -n "$1" ]; then
+        coreCls="''${coreCls:+$coreCls:}$1"
+      fi
+    }
+
+    if [ -d "$repoRoot/deps/ditdah-e1/ditdah_e1/src" ]; then
+      mapfile -t e1Files < <(
+        ${pkgs.findutils}/bin/find "$repoRoot/deps/ditdah-e1/ditdah_e1/src" -type f -name '*.scala' \
+          ! -path '*/protocols/StandardProtocols.scala' \
+          ! -name 'DitDahE1SynthekeSoc.scala' | ${pkgs.coreutils}/bin/sort
+      )
+      compileUnit "ditdah-e1" "$protoCls" "''${e1Files[@]}"
+      appendCls "$LAST_CLS"
+    fi
+
+    if [ -d "$repoRoot/deps/ditdah-e2/ditdah_e2/src" ]; then
+      mapfile -t e2Files < <(
+        ${pkgs.findutils}/bin/find "$repoRoot/deps/ditdah-e2/ditdah_e2/src" -type f -name '*.scala' \
+          ! -path '*/protocols/StandardProtocols.scala' \
+          ! -name 'DitDahE2SynthekePlatform.scala' | ${pkgs.coreutils}/bin/sort
+      )
+      compileUnit "ditdah-e2" "$protoCls" "''${e2Files[@]}"
+      appendCls "$LAST_CLS"
+    fi
+
+    if [ -d "$repoRoot/deps/ditdah-a1/ditdah_a1/src" ]; then
+      if [ "$hasSocProtocols" = "1" ]; then
+        mapfile -t a1Files < <(
+          ${pkgs.findutils}/bin/find "$repoRoot/deps/ditdah-a1/ditdah_a1/src" -type f -name '*.scala' \
+            ! -path '*/protocols/StandardProtocols.scala' | ${pkgs.coreutils}/bin/sort
+        )
+      else
+        mapfile -t a1Files < <(
+          ${pkgs.findutils}/bin/find "$repoRoot/deps/ditdah-a1/ditdah_a1/src" -type f -name '*.scala' | ${pkgs.coreutils}/bin/sort
+        )
+      fi
+      compileUnit "ditdah-a1" "$protoCls" "''${a1Files[@]}"
+      appendCls "$LAST_CLS"
+    fi
+
+    if [ -d "$repoRoot/deps/ditdah-a3/ditdah_a3/src" ]; then
+      mapfile -t a3Files < <(
+        ${pkgs.findutils}/bin/find "$repoRoot/deps/ditdah-a3/ditdah_a3/src" -type f -name '*.scala' | ${pkgs.coreutils}/bin/sort
+      )
+      compileUnit "ditdah-a3" "" "''${a3Files[@]}"
+      appendCls "$LAST_CLS"
+    fi
+
+    socFiles=()
+    if [ -d "$repoRoot/soc/src" ]; then
+      mapfile -t socFiles < <(
+        ${pkgs.findutils}/bin/find "$repoRoot/soc/src" -type f -name '*.scala' \
+          ! -path "$repoRoot/soc/src/protocols/*" | ${pkgs.coreutils}/bin/sort
+      )
+    fi
+    if [ "''${#socFiles[@]}" -eq 0 ]; then
+      echo "ERROR: No Scala sources found under $repoRoot/soc/src" >&2
+      exit 1
+    fi
+    compileUnit "ditdah-soc" "$coreCls" "''${socFiles[@]}"
+    cpStr="$LAST_FULL_CP"
     export PATH="${pkgs.circt-install}/bin:$PATH"
     exec ${pkgs.jdk25}/bin/java \
+      -Xmx4g \
       --enable-native-access=ALL-UNNAMED \
       --enable-preview \
       -Djava.library.path=${javaLibraryPath} \

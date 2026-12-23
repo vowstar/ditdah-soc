@@ -15,9 +15,11 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 DESIGN_META = {
     "single_a1": ("DitDahSocSingleA1", "SOC_SINGLE_A1"),
+    "single_a3": ("DitDahSocSingleA3", "SOC_SINGLE_A3"),
     "single_e1": ("DitDahSocSingleE1", "SOC_SINGLE_E1"),
     "single_e2": ("DitDahSocSingleE2", "SOC_SINGLE_E2"),
     "hetero_a1_e1_e2": ("DitDahSocHeteroA1E1E2", "SOC_HETERO_A1_E1_E2"),
+    "hetero_a3_a1_e1_e2": ("DitDahSocHeteroA3A1E1E2", "SOC_HETERO_A3_A1_E1_E2"),
 }
 
 
@@ -97,12 +99,15 @@ def main() -> int:
     parser.add_argument("--design", choices=list(DESIGN_META.keys()), required=True)
     parser.add_argument("--rtl-dir", type=Path, default=None)
     parser.add_argument("--a1-bin", type=Path)
+    parser.add_argument("--a3-bin", type=Path)
     parser.add_argument("--rom-bin", type=Path)
+    parser.add_argument("--a3-rom-bin", type=Path)
     parser.add_argument("--e1-bin", type=Path)
     parser.add_argument("--e2-bin", type=Path)
     parser.add_argument("--expect-uart0", default="")
     parser.add_argument("--expect-uart1", default="")
     parser.add_argument("--expect-uart2", default="")
+    parser.add_argument("--expect-uart3", default="")
     parser.add_argument("--max-cycles", type=int, default=600000)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--build-only", action="store_true")
@@ -116,21 +121,33 @@ def main() -> int:
     exe = out_dir / f"V{top_mod}"
 
     t0 = time.monotonic()
-    # Emit C++ model first to inspect public StorageArray lane layout
+    vlt_cfg = out_dir / "sram_public.vlt"
+    vlt_cfg.write_text(
+        "`verilator_config\n"
+        'public_flat_rw -module "sram32_lane*" -var "Memory"\n'
+    )
+    # Run Verilator once (C++ + makefile generation), then emit sram_preload.h and compile
     verilate_cmd = [
         "verilator",
         "--cc",
-        "--public-flat-rw",
+        "--exe",
+        "--output-groups", "16",
         "-O2",
         "-Wno-fatal",
+        "-Wno-UNOPTFLAT",
         "-Wno-WIDTHEXPAND",
         "-Wno-WIDTHTRUNC",
         "-Wno-UNUSEDSIGNAL",
         "-Wno-UNUSEDPARAM",
         "-Wno-PINCONNECTEMPTY",
         "-Wno-CASEINCOMPLETE",
+        "-Wno-GENUNNAMED",
+        "-Wno-VARHIDDEN",
         "--top-module", top_mod,
         "--Mdir", str(out_dir),
+        "-CFLAGS", f"-O1 -D{macro} -I{out_dir}",
+        str(vlt_cfg),
+        str(REPO_ROOT / "targets/sim_verilator/sim_main.cpp"),
         *[str(p) for p in sv_files],
     ]
     subprocess.run(verilate_cmd, check=True)
@@ -140,25 +157,13 @@ def main() -> int:
     generate_sram_preload_header(root_hdr, out_dir / "sram_preload.h")
 
     build_cmd = [
-        "verilator",
-        "--cc",
-        "--exe",
-        "--build",
-        "--public-flat-rw",
+        "make",
+        "-C", str(out_dir),
+        "-f", f"V{top_mod}.mk",
         "-j", str(args.jobs),
-        "-O2",
-        "-Wno-fatal",
-        "-Wno-WIDTHEXPAND",
-        "-Wno-WIDTHTRUNC",
-        "-Wno-UNUSEDSIGNAL",
-        "-Wno-UNUSEDPARAM",
-        "-Wno-PINCONNECTEMPTY",
-        "-Wno-CASEINCOMPLETE",
-        "--top-module", top_mod,
-        "--Mdir", str(out_dir),
-        "-CFLAGS", f"-O2 -D{macro} -I{out_dir}",
-        str(REPO_ROOT / "targets/sim_verilator/sim_main.cpp"),
-        *[str(p) for p in sv_files],
+        "OPT_FAST=-O1",
+        "OPT_SLOW=-O0",
+        f"V{top_mod}",
     ]
     subprocess.run(build_cmd, check=True)
     t_build = time.monotonic() - t0
@@ -169,8 +174,12 @@ def main() -> int:
     run_cmd = [str(exe), "--max-cycles", str(args.max_cycles)]
     if args.a1_bin:
         run_cmd += ["--a1-bin", str(args.a1_bin.resolve())]
+    if args.a3_bin:
+        run_cmd += ["--a3-bin", str(args.a3_bin.resolve())]
     if args.rom_bin:
         run_cmd += ["--rom-bin", str(args.rom_bin.resolve())]
+    if args.a3_rom_bin:
+        run_cmd += ["--a3-rom-bin", str(args.a3_rom_bin.resolve())]
     if args.e1_bin:
         run_cmd += ["--e1-bin", str(args.e1_bin.resolve())]
     if args.e2_bin:
@@ -181,6 +190,8 @@ def main() -> int:
         run_cmd += ["--expect-uart1", args.expect_uart1]
     if args.expect_uart2:
         run_cmd += ["--expect-uart2", args.expect_uart2]
+    if args.expect_uart3:
+        run_cmd += ["--expect-uart3", args.expect_uart3]
 
     t1 = time.monotonic()
     subprocess.run(run_cmd, check=True)

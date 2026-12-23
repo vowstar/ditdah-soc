@@ -3,6 +3,7 @@
 package com.vowstar.ditdah.soc
 
 import com.vowstar.ditdah.a1.DitDahA1Parameter
+import com.vowstar.ditdah.a3.DitDahA3Parameter
 import java.nio.file.{Files, Path, StandardCopyOption}
 import me.jiuyang.syntheke.circt.Elaborator
 import scala.jdk.CollectionConverters.*
@@ -11,11 +12,14 @@ import scala.util.matching.Regex
 object DitDahSocMain:
   private val validDesigns = Seq(
     "single_a1",
+    "single_a3",
     "single_e1",
     "single_e2",
     "hetero_a1_e1_e2",
+    "hetero_a3_a1_e1_e2",
     "mpw_a1_e1_e2",
     "vu13p_4h_rvv_stress",
+    "a3_4h_chi_l3_rvv",
     "chi_dual_cluster_axi5",
     "chi_ext_snf_axi5",
     "formal_ips"
@@ -51,8 +55,14 @@ object DitDahSocMain:
         Regex.quoteReplacement(inlineIncludes(target, libDir))
     )
 
-  private def bundleFpuVerilog(rtlDir: Path, repoRoot: Path, cpuParamOpt: Option[DitDahA1Parameter]): Unit =
-    cpuParamOpt.foreach { cpu =>
+  private def bundleFpuVerilog(
+    rtlDir: Path,
+    repoRoot: Path,
+    a1CpuOpt: Option[DitDahA1Parameter],
+    a3CpuOpt: Option[DitDahA3Parameter]
+  ): Unit =
+    var floatLibEmitted = false
+    a1CpuOpt.foreach { cpu =>
       val a1Rtl = repoRoot.resolve("deps/ditdah-a1/rtl")
       if cpu.enableDft && cpu.enableJtag then
         Files.copy(a1Rtl.resolve("DitDahA1ClockMux.sv"), rtlDir.resolve("DitDahA1ClockMux.sv"), StandardCopyOption.REPLACE_EXISTING)
@@ -73,6 +83,34 @@ object DitDahSocMain:
           .toSeq.sortBy(_.toString)
         val combined = vFiles.map(inlineIncludes(_, libDir)).mkString("\n")
         Files.writeString(rtlDir.resolve("DitDahA1FloatLibrary.sv"), combined)
+        floatLibEmitted = true
+    }
+    a3CpuOpt.foreach { cpu =>
+      val a3Rtl = repoRoot.resolve("deps/ditdah-a3/rtl")
+      if cpu.enableDftPins && cpu.enableDebug then
+        Files.copy(a3Rtl.resolve("DitDahA3ClockMux.sv"), rtlDir.resolve("DitDahA3ClockMux.sv"), StandardCopyOption.REPLACE_EXISTING)
+      val needScalar = cpu.floatingPointBits > 0 && (
+        Files.isRegularFile(rtlDir.resolve("DitDahA3FpuPipe.sv")) ||
+          Files.isRegularFile(rtlDir.resolve("DitDahA3.sv"))
+      )
+      val needVector = cpu.enableVector && (
+        Files.isRegularFile(rtlDir.resolve("DitDahA3VectorFp.sv")) ||
+          Files.isRegularFile(rtlDir.resolve("DitDahA3VectorTop.sv")) ||
+          Files.isRegularFile(rtlDir.resolve("DitDahA3.sv"))
+      )
+      if needScalar || needVector then
+        if needScalar then
+          Files.copy(a3Rtl.resolve("DitDahA3Fpu.sv"), rtlDir.resolve("DitDahA3Fpu.sv"), StandardCopyOption.REPLACE_EXISTING)
+        if needVector then
+          Files.copy(a3Rtl.resolve("DitDahA3VectorFpu.sv"), rtlDir.resolve("DitDahA3VectorFpu.sv"), StandardCopyOption.REPLACE_EXISTING)
+        if !floatLibEmitted then
+          val libDir = a3Rtl.resolve("ieee754")
+          val vFiles = Files.walk(libDir).iterator().asScala
+            .filter(p => Files.isRegularFile(p) && p.getFileName.toString.endsWith(".v"))
+            .toSeq.sortBy(_.toString)
+          val combined = vFiles.map(inlineIncludes(_, libDir)).mkString("\n")
+          Files.writeString(rtlDir.resolve("DitDahA3FloatLibrary.sv"), combined)
+          floatLibEmitted = true
     }
 
   private final case class ManifestOverrides(
@@ -110,13 +148,13 @@ object DitDahSocMain:
           val key = parts(0).trim
           val value = stripTomlValue(parts(1))
           (section, key) match
-            case (_, "sys_hz")                         => clkOpt = Some(value.toLong)
-            case (_, "uart_baud")                      => baudOpt = Some(value.toInt)
-            case ("a1", "chi_interconnect")            => chiOpt = Some(value.toBoolean)
-            case ("a1", "chi_topology")                => chiTopoOpt = Some(value)
-            case ("a1", "chi_pipeline_stages")         => chiStagesOpt = Some(value.toInt)
-            case ("a1", "chi_lcredit_depth")           => chiCredOpt = Some(value.toInt)
-            case _                                     => ()
+            case (_, "sys_hz")                                 => clkOpt = Some(value.toLong)
+            case (_, "uart_baud")                              => baudOpt = Some(value.toInt)
+            case ("a1" | "a3", "chi_interconnect")             => chiOpt = Some(value.toBoolean)
+            case ("a1" | "a3", "chi_topology")                 => chiTopoOpt = Some(value)
+            case ("a1" | "a3", "chi_pipeline_stages")          => chiStagesOpt = Some(value.toInt)
+            case ("a1" | "a3", "chi_lcredit_depth")            => chiCredOpt = Some(value.toInt)
+            case _                                             => ()
       ManifestOverrides(clkOpt, baudOpt, chiOpt, chiTopoOpt, chiStagesOpt, chiCredOpt)
 
   def main(args: Array[String]): Unit =
@@ -182,10 +220,22 @@ object DitDahSocMain:
           chiPipelineStages = chiPipelineStages,
           chiLCreditDepth = chiLCreditDepth
         )
+      case "single_a3" =>
+        SingleA3Soc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
       case "single_e1" => SingleE1Soc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
       case "single_e2" => SingleE2Soc.build(clockHz, baudRate, enableFormalLayers = formalLayers)
       case "hetero_a1_e1_e2" =>
         HeteroA1E1E2Soc.build(
+          clockHz,
+          baudRate,
+          enableFormalLayers = formalLayers,
+          chiInterconnect = chiInterconnect,
+          chiTopology = chiTopology,
+          chiPipelineStages = chiPipelineStages,
+          chiLCreditDepth = chiLCreditDepth
+        )
+      case "hetero_a3_a1_e1_e2" =>
+        HeteroA3A1E1E2Soc.build(
           clockHz,
           baudRate,
           enableFormalLayers = formalLayers,
@@ -209,6 +259,15 @@ object DitDahSocMain:
           chiTopology = chiTopology,
           chiPipelineStages = chiPipelineStages,
           chiLCreditDepth = chiLCreditDepth
+        )
+      case "a3_4h_chi_l3_rvv" =>
+        A34hChiL3RvvSoc.build(
+          clockHz,
+          baudRate,
+          chiTopology = chiTopology,
+          chiPipelineStages = chiPipelineStages,
+          chiLCreditDepth = chiLCreditDepth,
+          enableFormalLayers = formalLayers
         )
       case "chi_dual_cluster_axi5" =>
         ChiDualClusterAxi5Soc.build(chiTopology = chiTopology)
@@ -294,7 +353,7 @@ object DitDahSocMain:
         val matched = sortedFormal.filter(n => n.contains(s"Formal-$suffix") || n.contains(s"Formal_$suffix"))
         Files.writeString(formalDir.resolve(sub), matched.mkString("\n") + (if matched.nonEmpty then "\n" else ""))
 
-    bundleFpuVerilog(rtlDir, repoRoot, built.a1CpuParameter)
+    bundleFpuVerilog(rtlDir, repoRoot, built.a1CpuParameter, built.a3CpuParameter)
 
     val svFiles = Files.list(rtlDir).iterator().asScala
       .filter(p => Files.isRegularFile(p) && p.getFileName.toString.endsWith(".sv"))

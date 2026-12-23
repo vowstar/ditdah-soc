@@ -7,3 +7,6 @@
 [submodule "deps/ditdah-e2"]
 	path = deps/ditdah-e2
 	url = https://github.com/vowstar/ditdah-e2.git
+[submodule "deps/ditdah-a3"]
+	path = deps/ditdah-a3
+	url = https://github.com/vowstar/ditdah-a3.git
